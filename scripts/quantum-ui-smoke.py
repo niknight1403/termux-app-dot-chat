@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise real Android navigation, shell exit gates and GitHub chat routing."""
 import re
+import os
+import pathlib
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -27,6 +29,14 @@ def find(predicate, timeout=45):
         print("Visible UI:", [(n.get("text"), n.get("content-desc"), n.get("resource-id")) for n in root.iter("node") if n.get("text") or n.get("content-desc") or n.get("resource-id")], flush=True)
     except Exception as exc:
         print("UI diagnostic failed:", str(exc), flush=True)
+    target = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "quantum-diagnostics"
+    target.mkdir(parents=True, exist_ok=True)
+    try:
+        (target / "window.xml").write_text(adb("shell", "cat", "/sdcard/quantum-window.xml"))
+        (target / "screen.png").write_bytes(subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=15))
+        (target / "logcat.txt").write_text(adb("logcat", "-d", "-t", "1500"))
+    except Exception as exc:
+        print("Diagnostic artifact error:", exc, flush=True)
     raise AssertionError("Expected UI element missing")
 
 def tap(predicate):
@@ -67,6 +77,8 @@ tap(text("Zeige Dateien"))
 adb("shell", "input", "keyevent", "123")
 adb("shell", "input", "text", "%sund%sdanach%spwd")
 find(text("Zeige Dateien und danach pwd"))
+find(text("Senden"))
+print("Composer and Send visible while editing a multi-step command", flush=True)
 tap(text("Senden"))
 find(contains("2/2 bestätigt"), timeout=90)
 find(lambda a: "[OK 1/2]" in a.get("text", "") and "[OK 2/2]" in a.get("text", "") and "[OUT]" in a.get("text", ""))
