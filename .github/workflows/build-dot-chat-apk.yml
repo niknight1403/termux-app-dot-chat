@@ -155,6 +155,7 @@ jobs:
             adb shell am start -W -n com.termux/.app.TermuxActivity
             sleep 15
             adb shell pidof com.termux
+            python3 scripts/quantum-ui-smoke.py
             adb logcat -d -b crash > "$RUNNER_TEMP/termux-crashes.txt"
             if grep -F 'Process: com.termux,' "$RUNNER_TEMP/termux-crashes.txt"; then exit 1; fi
 
