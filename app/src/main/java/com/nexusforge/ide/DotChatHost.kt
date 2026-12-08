@@ -16,7 +16,7 @@ object DotChatHost {
         val sessions = activity.findViewById<Button>(R.id.orbit_sessions)
         val shell = activity.findViewById<Button>(R.id.orbit_shell)
         val chat = activity.findViewById<Button>(R.id.orbit_chat)
-        val loop = AutonomousAgentLoop(TermuxSessionBridge(activity), maxSteps = 3)
+        val loop = AutonomousAgentLoop(TermuxSessionBridge(activity))
         fun tint(id: Int) = androidx.core.content.ContextCompat.getColor(activity, id)
         fun dp(n: Int) = (n * activity.resources.displayMetrics.density + 0.5f).toInt()
         fun select(active: Button) {
@@ -83,9 +83,9 @@ object DotChatHost {
             })
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
-        message("Lokale Shell-Steuerung · Befehle laufen in der aktiven Sitzung.")
+        message("Lokale Befehlsübersetzung · z. B. Installiere alle Werkzeuge, Installiere Ubuntu, Zeige Dateien. Für freie Shell-Befehle: shell: <Befehl>. Kein KI-Modell verbunden.")
         val input = EditText(activity).apply {
-            hint = "Shell-Befehl"
+            hint = "Auftrag oder Shell-Befehl"
             setSingleLine()
             setTextColor(tint(R.color.orbit_text))
             setHintTextColor(tint(R.color.orbit_violet))
@@ -102,7 +102,7 @@ object DotChatHost {
                 if (command.isNotEmpty()) {
                     message(command, true)
                     input.text.clear()
-                    run.text = "Stoppen"
+                    run.text = "Überwachung stoppen"
                     loop.start(command) { line ->
                         activity.runOnUiThread {
                             message(line)
