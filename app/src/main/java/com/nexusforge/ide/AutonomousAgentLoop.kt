@@ -52,27 +52,32 @@ object DotCommandPlanner {
 
 class AutonomousAgentLoop(
     private val sessionBridge: TermuxSessionBridge,
-    private val redactor: SecretRedactor = SecretRedactor,
-    private val maxSteps: Int = 1
+    private val redactor: SecretRedactor = SecretRedactor
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var currentJob: Job? = null
+    private var stopRequested = false
     private val _state = MutableStateFlow(AgentLoopState())
     val state: StateFlow<AgentLoopState> = _state.asStateFlow()
 
     fun start(goal: String, onLog: (String) -> Unit) {
         if (currentJob?.isActive == true) return
-        val command = DotCommandPlanner.plan(goal)
-        if (command == null) {
-            fail("Anweisung nicht erkannt. Verwende einen bekannten Auftrag oder shell: <Befehl>.", onLog)
+        val steps = DotToolCatalog.resolve(goal)
+        if (steps != null) {
+            startSteps(steps, onLog)
             return
         }
-        val session = sessionBridge.currentSession()
-        if (session == null || !session.isRunning) {
-            fail("Keine aktive Terminal-Sitzung.", onLog)
+        val command = DotCommandPlanner.plan(goal)
+        if (command == null) {
+            fail("Anweisung nicht erkannt. Wähle ein Werkzeug oder nutze shell: <Befehl>.", onLog)
             return
         }
         if (DotCommandPlanner.isInteractive(command) || command == "exit") {
+            val session = sessionBridge.currentSession()
+            if (session == null || !session.isRunning) {
+                fail("Keine aktive Terminal-Sitzung.", onLog)
+                return
+            }
             val payload = if (command.startsWith("proot-distro login "))
                 "if [ -x /usr/bin/apt-get ] && [ -r /etc/os-release ]; then printf '%s\\n' 'Linux-Sitzung bereits aktiv.'; else " + command + "; fi"
                 else command
@@ -85,37 +90,84 @@ class AutonomousAgentLoop(
             }
             return
         }
-        _state.value = AgentLoopState(LoopPhase.RUNNING, 1, 1, "Befehl läuft")
-        onLog("[EXEC] " + redactor.redact(command))
-        // Split the marker in the echoed input so it cannot be mistaken for output.
-        val id = UUID.randomUUID().toString().replace("-", "").take(12)
-        val marker = "__DOT_" + id + "__"
-        val resultPattern = Regex("(?m)^" + Regex.escape(marker) + "([0-9]{1,3})[ \\t]*$")
-        val quoted = "'" + command.replace("'", "'\\''") + "'"
-        val dollar = '$'
-        val payload = "eval " + quoted + "; printf '\\n%s%s%d\\n' '__DOT_' '" + id + "__' \""+ dollar +"?\""
+        startSteps(listOf(DotStep("Shell-Auftrag", command)), onLog)
+    }
+
+    fun startSteps(steps: List<DotStep>, onLog: (String) -> Unit) {
+        if (currentJob?.isActive == true) return
+        require(steps.isNotEmpty() && steps.size <= 24)
+        val session = sessionBridge.currentSession()
+        if (session == null || !session.isRunning) {
+            fail("Keine aktive Terminal-Sitzung.", onLog)
+            return
+        }
+        stopRequested = false
+        _state.value = AgentLoopState(LoopPhase.RUNNING, 0, steps.size, "Workflow vorbereitet")
+        onLog("[PLAN] ${steps.size} Schritte geplant: " + steps.joinToString(" → ") { it.title })
         currentJob = scope.launch {
             try {
-                session.write(payload + "\n")
-                val result = withTimeoutOrNull(30 * 60 * 1000L) {
-                    var found: Int? = null
-                    while (isActive && found == null) {
-                        val transcript = session.emulator?.screen?.transcriptText.orEmpty()
-                        found = resultPattern.find(transcript)?.groupValues?.get(1)?.toIntOrNull()
-                        if (found == null) {
-                            if (!session.isRunning) break
-                            delay(500)
+                for ((index, step) in steps.withIndex()) {
+                    if (stopRequested) break
+                    if (!session.isRunning) {
+                        fail("Terminal-Sitzung beendet.", onLog)
+                        return@launch
+                    }
+                    val number = index + 1
+                    _state.value = AgentLoopState(LoopPhase.RUNNING, number, steps.size, step.title)
+                    onLog("[STEP $number/${steps.size}] " + step.title)
+                    onLog("[CMD] " + redactor.redact(step.command))
+                    val id = UUID.randomUUID().toString().replace("-", "").take(12)
+                    val startMarker = "__DOT_BEGIN_" + id + "__"
+                    val endMarker = "__DOT_END_" + id + "__"
+                    val resultPattern = Regex("(?m)^" + Regex.escape(endMarker) + "([0-9]{1,3})[ \\t]*$")
+                    val quoted = "'" + step.command.replace("'", "'\\''") + "'"
+                    val payload = "printf '\\n%s%s\\n' '__DOT_BEGIN_' '" + id + "__'; eval " + quoted +
+                        "; printf '\\n%s%s%d\\n' '__DOT_END_' '" + id + "__' \"" + '$' + "?\""
+                    session.write(payload + "\n")
+                    var output = ""
+                    val result = withTimeoutOrNull(30 * 60 * 1000L) {
+                        var found: Int? = null
+                        var lastPreview = ""
+                        var lastLog = 0L
+                        while (isActive && found == null) {
+                            val transcript = session.emulator?.screen?.transcriptText.orEmpty()
+                            val end = resultPattern.find(transcript)
+                            val start = transcript.lastIndexOf(startMarker)
+                            if (start >= 0) {
+                                val from = start + startMarker.length
+                                val to = end?.range?.first ?: transcript.length
+                                if (to >= from) output = transcript.substring(from, to).trim().takeLast(3000)
+                            }
+                            found = end?.groupValues?.get(1)?.toIntOrNull()
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (found == null && output.isNotBlank() && output != lastPreview && now - lastLog >= 3000) {
+                                lastPreview = output
+                                lastLog = now
+                                onLog("[LIVE] " + redactor.redact(output.takeLast(800)))
+                            }
+                            if (found == null) {
+                                if (!session.isRunning) break
+                                delay(500)
+                            }
                         }
+                        found
                     }
-                    found
+                    if (output.isNotBlank()) onLog("[OUT] " + redactor.redact(output))
+                    if (result != 0) {
+                        val reason = if (result == null)
+                            "Kein bestätigter Exit-Code. Prozess kann noch laufen; Shell prüfen."
+                        else "Exit-Code $result."
+                        fail("Schritt $number fehlgeschlagen: $reason Weitere Schritte nicht ausgeführt.", onLog)
+                        return@launch
+                    }
+                    onLog("[OK $number/${steps.size}] Exit-Code 0")
                 }
-                when (result) {
-                    0 -> {
-                        _state.value = AgentLoopState(LoopPhase.COMPLETED, 1, 1, "Exit-Code 0")
-                        onLog("[OK] Befehl erfolgreich beendet (Exit-Code 0). Ausgabe im Shell-Tab.")
-                    }
-                    null -> fail("Kein bestätigter Exit-Code. Prüfe die Shell; der Prozess kann noch laufen.", onLog)
-                    else -> fail("Befehl fehlgeschlagen (Exit-Code $result). Details im Shell-Tab.", onLog)
+                if (stopRequested) {
+                    _state.value = _state.value.copy(phase = LoopPhase.IDLE, lastSummary = "Workflow nach aktuellem Schritt gestoppt")
+                    onLog("[STOP] Keine weiteren Schritte ausgeführt.")
+                } else {
+                    _state.value = AgentLoopState(LoopPhase.COMPLETED, steps.size, steps.size, "Alle Schritte erfolgreich")
+                    onLog("[DONE] Alle ${steps.size} Schritte mit Exit-Code 0 bestätigt.")
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -126,15 +178,17 @@ class AutonomousAgentLoop(
     }
 
     private fun fail(message: String, onLog: (String) -> Unit) {
-        _state.value = AgentLoopState(LoopPhase.ERROR, 1, 1, message)
+        _state.value = _state.value.copy(phase = LoopPhase.ERROR, lastSummary = message)
         onLog("[ERR] $message")
     }
 
     fun stop(onLog: (String) -> Unit) {
-        currentJob?.cancel()
-        currentJob = null
-        val msg = "Überwachung beendet. Ein laufender Shell-Prozess wurde nicht abgebrochen."
-        _state.value = AgentLoopState(LoopPhase.IDLE, lastSummary = msg)
-        onLog(msg)
+        if (currentJob?.isActive != true) return
+        stopRequested = true
+        onLog("[STOPPING] Stopp angefordert. Der aktuelle Befehl wird nicht unterbrochen; danach keine weiteren Schritte.")
+    }
+
+    fun close() {
+        scope.cancel()
     }
 }
