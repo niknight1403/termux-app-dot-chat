@@ -43,18 +43,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Android SDK & Build-Tools prüfen
+      - name: Android SDK einrichten
         uses: android-actions/setup-android@v3
-        with:
-          cmdline-tools-version: "11.0"
-          build-tools-version: "34.0.0"
-          api-level: "34"
-          ndk-version: "26.1.10909125"
+
+      - name: Android SDK und NDK installieren
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
 
       - name: Gradle Wrapper ausführbar machen & Cache vorbereiten
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: wrapper
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Gradle-Permissions setzen
@@ -64,20 +61,22 @@ jobs:
         if: ${{ inputs.build_type != 'release' }}
         run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
 
-      - name: Unsigned Release-APK bauen (falls kein Keystore gesetzt ist)
-        if: ${{ inputs.build_type == 'release' && (secrets.ANDROID_KEYSTORE_BASE64 == '' || secrets.ANDROID_KEYSTORE_BASE64 == null) }}
-        run: ./gradlew :app:assembleRelease --stacktrace --no-daemon
-
-      - name: Signed Release-APK bauen (falls Keystore-Secrets vorhanden sind)
-        if: ${{ inputs.build_type == 'release' && secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_BASE64 != null }}
+      - name: Release-APK bauen
+        if: ${{ inputs.build_type == 'release' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASS" || -z "$KEY_ALIAS" || -z "$KEY_PASS" ]]; then
+            echo "::error::Release signing credentials are missing or incomplete."
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/keystore"
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keystore/release.jks"
+          trap 'rm -f "$RUNNER_TEMP/keystore/release.jks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keystore/release.jks"
           ./gradlew :app:assembleRelease \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/keystore/release.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
@@ -90,12 +89,20 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/apk-out"
           find app/build/outputs/apk -type f -name "*.apk" -exec cp -v {} "$RUNNER_TEMP/apk-out/" \;
-          ls -lh "$RUNNER_TEMP/apk-out/"
+          cd "$RUNNER_TEMP/apk-out"
+          shopt -s nullglob
+          apks=(*.apk)
+          test "${#apks[@]}" -gt 0
+          for apk in "${apks[@]}"; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          done
+          sha256sum "${apks[@]}" > SHA256SUMS.txt
+          ls -lh
 
       - name: APK als GitHub-Artifact hochladen
         uses: actions/upload-artifact@v4
         with:
           name: termux-dot-chat-apk-${{ inputs.build_type || 'debug' }}-${{ github.run_number }}
-          path: ${{ runner.temp }}/apk-out/*.apk
+          path: ${{ runner.temp }}/apk-out/
           if-no-files-found: error
           retention-days: 14
