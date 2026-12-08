@@ -42,4 +42,26 @@ class GitHubWorkspaceTest {
             } catch (_: IllegalArgumentException) {}
         }
     }
+
+    @Test fun developmentCommandsAvoidDefaultBranchPublishing() {
+        val p = GitHubProject("owner/repo", false, "main", "Kotlin", "", "")
+        val branch = GitHubWorkspace.branchCommand(p)
+        assertTrue(branch.contains("switch --no-track -c dot/review-"))
+        assertTrue(branch.contains("status --porcelain"))
+        assertTrue(GitHubWorkspace.diffCommand(p.fullName).contains("diff --cached --check"))
+        val commit = GitHubWorkspace.commitCommand(p.fullName)
+        assertTrue(commit.contains("dot/review-*"))
+        assertFalse(commit.contains("git add"))
+        val pr = GitHubWorkspace.draftPullRequestCommand(p)
+        assertTrue(pr.contains("dot/review-*"))
+        assertTrue(pr.contains("--draft"))
+        assertTrue(pr.contains("https://github.com/owner/repo.git"))
+        assertFalse(pr.contains("--force"))
+        assertFalse(pr.contains("pr merge"))
+    }
+
+    @Test fun failedStatusMustNotAllowPull() {
+        val command = GitHubWorkspace.updateCommand("owner/repo")
+        assertTrue(command.contains("status --porcelain) &&"))
+    }
 }
