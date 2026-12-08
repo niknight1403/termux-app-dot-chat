@@ -164,6 +164,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-install-diagnostics-${{ github.run_number }}
-          path: ${{ runner.temp }}/termux-crashes.txt
+          path: |
+            ${{ runner.temp }}/termux-crashes.txt
+            ${{ runner.temp }}/quantum-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
