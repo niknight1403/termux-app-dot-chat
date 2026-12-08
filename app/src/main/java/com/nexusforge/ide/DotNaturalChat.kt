@@ -15,8 +15,8 @@ object DotNaturalChat {
 
     private val aliases = mapOf(
         "system" to listOf("prüfe mein system","wie ist der systemstatus","überprüfe mein termux","checke mein system"),
-        "files" to listOf("welche dateien sind hier","was ist in diesem ordner","liste die dateien auf","zeige mir alle dateien","zeig mir die dateien"),
-        "directory" to listOf("in welchem ordner bin ich","zeige den aktuellen pfad","welches verzeichnis ist aktiv","zeige mir meinen aktuellen ordner"),
+        "files" to listOf("welche dateien sind hier","was ist in diesem ordner","liste die dateien auf","zeige mir alle dateien","zeig mir die dateien","die dateien anzeigen","alle dateien anzeigen"),
+        "directory" to listOf("in welchem ordner bin ich","zeige den aktuellen pfad","welches verzeichnis ist aktiv","zeige mir meinen aktuellen ordner","den aktuellen pfad zeigen","zeigen den aktuellen pfad"),
         "disk" to listOf("wie viel speicher ist frei","wie viel speicherplatz habe ich","zeige freien speicherplatz"),
         "memory" to listOf("wie viel ram habe ich","zeige ram","wie viel arbeitsspeicher ist frei"),
         "processes" to listOf("welche prozesse laufen","was läuft gerade","liste laufende prozesse auf"),
