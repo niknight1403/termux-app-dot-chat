@@ -36,6 +36,15 @@ object DotToolCatalog {
         install("media", "Medienwerkzeuge", "Installiere Medienwerkzeuge", "ffmpeg imagemagick", "ffmpeg imagemagick", "ffmpeg -version && command -v convert"),
         install("network", "Netzwerkwerkzeuge", "Installiere Netzwerkwerkzeuge", "curl wget openssh dnsutils", "curl wget openssh-client dnsutils", "curl --version && ssh -V && command -v dig"),
         install("search", "Dateisuche und JSON", "Installiere Suchwerkzeuge", "ripgrep jq findutils", "ripgrep jq findutils", "rg --version && jq --version"),
+        install("java", "Java Development Kit", "Installiere Java", "openjdk-17", "openjdk-17-jdk", "java -version && javac -version"),
+        install("rust", "Rust und Cargo", "Installiere Rust", "rust", "rustc cargo", "rustc --version && cargo --version"),
+        install("go", "Go Toolchain", "Installiere Go", "golang", "golang-go", "go version"),
+        install("database", "SQLite-Datenbank", "Installiere SQLite", "sqlite", "sqlite3", "sqlite3 --version"),
+        install("editors", "Terminal-Editoren", "Installiere Editoren", "nano vim", "nano vim", "nano --version && vim --version"),
+        install("archive", "Archive und Dateiverwaltung", "Installiere Archivwerkzeuge", "zip unzip tar rsync file tree", "zip unzip tar rsync file tree", "tar --version && command -v rsync && command -v tree"),
+        install("shell_tools", "Shell-Entwicklung", "Installiere Shell Werkzeuge", "bash shellcheck tmux", "bash shellcheck tmux", "bash --version && shellcheck --version && tmux -V"),
+        DotTool("package_health", "Paketdiagnose", "Prüfe die Paketverwaltung", listOf(step("Paketstatus prüfen", "dpkg --audit"), step("Abhängigkeiten prüfen", env("apt-get check", "/usr/bin/apt-get check")))),
+        DotTool("environment", "Laufzeitumgebung", "Zeige die Umgebung", listOf(step("Kernel und Benutzer", "uname -a && id"), step("Arbeitsordner und Shell", "pwd; printf '%s\\n' \"\$SHELL\""), step("Distribution", "if [ -r /etc/os-release ]; then cat /etc/os-release; else printf '%s\\n' Termux; fi"))),
         DotTool("files", "Dateien anzeigen", "Zeige Dateien", listOf(step("Verzeichnis anzeigen", "ls -la"))),
         DotTool("disk", "Speicher prüfen", "Prüfe Speicher", listOf(step("Dateisysteme", "df -h"), step("Home-Verzeichnis", "du -sh \"\$HOME\""))),
         DotTool("processes", "Prozesse anzeigen", "Zeige Prozesse", listOf(step("Prozessliste", "ps -A"))),
@@ -55,11 +64,14 @@ object DotToolCatalog {
             val text = part.trim().lowercase(Locale.ROOT).trimEnd('.', '!', '?')
             val exact = tools.firstOrNull { it.request.lowercase(Locale.ROOT) == text }
             val alias = when (text) {
-                "installiere alles an werkzeugen", "installiere tools", "richte die entwicklungsumgebung ein", "installiere entwicklungsumgebung", "installiere die werkzeuge" -> "dev"
+                "installiere alles an werkzeugen", "installiere alle benötigten tools", "installiere alles nötige", "installiere tools", "richte die entwicklungsumgebung ein", "installiere entwicklungsumgebung", "installiere die werkzeuge" -> "dev"
                 "systemdiagnose", "analysiere mein system", "prüfe termux", "prüfe die umgebung" -> "system"
                 "aktualisiere alle pakete", "update pakete" -> "update"
                 "repariere den curl fehler", "repariere den curl-fehler" -> "curl_repair"
                 "installiere node", "installiere nodejs" -> "node"
+                "installiere golang" -> "go"
+                "installiere jdk", "installiere java jdk" -> "java"
+                "installiere datenbankwerkzeuge" -> "database"
                 "installiere git", "installiere gh" -> "git"
                 "zeige systeminformationen" -> "system"
                 "speicher prüfen", "prüfe den speicher" -> "disk"
