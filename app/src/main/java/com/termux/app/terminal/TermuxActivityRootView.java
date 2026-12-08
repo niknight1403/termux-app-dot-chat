@@ -130,6 +130,21 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
 
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) getLayoutParams();
 
+        // DOT uses regular Android input fields, not the terminal extra-keys
+        // toolbar. Applying the terminal-specific keyboard margin a second
+        // time can hide its composer on small screens.
+        View dotOverlay = findViewById(com.termux.R.id.dot_chat_container);
+        if (dotOverlay != null && dotOverlay.getVisibility() == View.VISIBLE) {
+            marginBottom = null;
+            lastMarginBottom = null;
+            if (params.bottomMargin != 0) {
+                params.setMargins(0, 0, 0, 0);
+                setLayoutParams(params);
+            }
+            return;
+        }
+
+
         // Skip in multi/floating window mode as the soft keyboard is detached from
         // the app window and wrong calculations may cause flicker.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
