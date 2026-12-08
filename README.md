@@ -290,3 +290,7 @@ Commit messages **must** use the [Conventional Commits](https://www.conventional
 
 [<img alt="Cloudflare" width="25%" src="site/assets/sponsors/cloudflare.png" />](https://www.cloudflare.com)  
 *[Cloudflare](https://www.cloudflare.com) ([1](https://packages-cf.termux.dev))*
+
+## DOT Chat 0.119.0 – natürliche Terminalaufträge
+
+Alltagssprache wird lokal auf registrierte Befehlspläne abgebildet, auch ohne Modell oder Docker. Beispiele: „Wie ist der Git Status?“, „Wechsle in den Ordner /root/villaforge“, „Finde meine Projektdateien und danach teste das Node Projekt“. Der Agent prüft echte Exit-Codes und stoppt bei einem Fehler. Neue Werkzeuge: Git-Status/Verlauf/Diff, Node-Build und Tests, Python-Tests und virtuelle Umgebung, Docker-Diagnose, LiteLLM-Health, Netzwerk, RAM und Dateisuche. Der optionale Modellplaner wählt ausschließlich registrierte Werkzeuge; unbekannte lokale Prosa wird nicht als Shellcode ausgeführt. Explizites shell: bleibt manuelle Shell-Eingabe. Projekt-Skripte nur in vertrauenswürdigen Repositories ausführen.
