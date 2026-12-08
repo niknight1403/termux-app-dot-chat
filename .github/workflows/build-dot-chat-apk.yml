@@ -1,0 +1,101 @@
+name: Build Termux Dot-Chat APK
+
+on:
+  push:
+    branches:
+      - "feat/dot-chat-agent"
+      - "main"
+  pull_request:
+    branches:
+      - "main"
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Build-Variante (debug oder release)"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: termux-dot-chat-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: JDK 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK & Build-Tools prüfen
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "11.0"
+          build-tools-version: "34.0.0"
+          api-level: "34"
+          ndk-version: "26.1.10909125"
+
+      - name: Gradle Wrapper ausführbar machen & Cache vorbereiten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Gradle-Permissions setzen
+        run: chmod +x ./gradlew
+
+      - name: Debug-APK bauen
+        if: ${{ inputs.build_type != 'release' }}
+        run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Unsigned Release-APK bauen (falls kein Keystore gesetzt ist)
+        if: ${{ inputs.build_type == 'release' && (secrets.ANDROID_KEYSTORE_BASE64 == '' || secrets.ANDROID_KEYSTORE_BASE64 == null) }}
+        run: ./gradlew :app:assembleRelease --stacktrace --no-daemon
+
+      - name: Signed Release-APK bauen (falls Keystore-Secrets vorhanden sind)
+        if: ${{ inputs.build_type == 'release' && secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_BASE64 != null }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keystore"
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keystore/release.jks"
+          ./gradlew :app:assembleRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/keystore/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS" \
+            --stacktrace --no-daemon
+
+      - name: Gebaute APK-Dateien sammeln
+        id: find-apk
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk-out"
+          find app/build/outputs/apk -type f -name "*.apk" -exec cp -v {} "$RUNNER_TEMP/apk-out/" \;
+          ls -lh "$RUNNER_TEMP/apk-out/"
+
+      - name: APK als GitHub-Artifact hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: termux-dot-chat-apk-${{ inputs.build_type || 'debug' }}-${{ github.run_number }}
+          path: ${{ runner.temp }}/apk-out/*.apk
+          if-no-files-found: error
+          retention-days: 14
