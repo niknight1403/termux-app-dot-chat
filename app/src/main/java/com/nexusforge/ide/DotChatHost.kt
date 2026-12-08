@@ -164,7 +164,7 @@ object DotChatHost {
         root.addView(header, 0, LinearLayout.LayoutParams(-1, -2))
 
         val dashboard = column()
-        val chatPage = column()
+        val chatPage = column().apply { isFocusableInTouchMode = true }
         val toolsPage = column()
         val projectsPage = column()
         container.addView(dashboard, FrameLayout.LayoutParams(-1, -1))
@@ -172,16 +172,34 @@ object DotChatHost {
         container.addView(toolsPage, FrameLayout.LayoutParams(-1, -1))
         container.addView(projectsPage, FrameLayout.LayoutParams(-1, -1))
         var activePage: LinearLayout? = null
+        val terminalToolbar = activity.findViewById<View>(R.id.terminal_toolbar_view_pager)
+        var previousSoftInputMode: Int? = null
+        fun overlayMode(enabled: Boolean) {
+            if (enabled) {
+                if (previousSoftInputMode == null) previousSoftInputMode = activity.window.attributes.softInputMode
+                activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                drawer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                terminalToolbar.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                activity.findViewById<View>(R.id.terminal_view).clearFocus()
+            } else {
+                previousSoftInputMode?.let { activity.window.setSoftInputMode(it) }
+                previousSoftInputMode = null
+                drawer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                terminalToolbar.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            }
+        }
         fun show(page: LinearLayout, button: Button) {
             activePage = page
             drawer.closeDrawers()
             for (p in listOf(dashboard, chatPage, toolsPage, projectsPage)) p.visibility = if (p == page) View.VISIBLE else View.GONE
             container.visibility = View.VISIBLE
+            overlayMode(true)
             select(button)
         }
         fun showShell() {
             activePage = null
             container.visibility = View.GONE
+            overlayMode(false)
             drawer.closeDrawers()
             activity.findViewById<View>(R.id.terminal_view).requestFocus()
             select(shell)
@@ -190,6 +208,7 @@ object DotChatHost {
         sessions.setOnClickListener {
             activePage = null
             container.visibility = View.GONE
+            overlayMode(false)
             drawer.openDrawer(Gravity.START)
             select(sessions)
         }
@@ -222,8 +241,10 @@ object DotChatHost {
             show(dashboard, chat)
         }
 
-        add(chatPage, label("DOT Chat", 24f, white, true))
-        add(chatPage, QuantumCore(activity), 105)
+        val chatHeading = label("DOT Chat", 24f, white, true)
+        val chatCore = QuantumCore(activity)
+        add(chatPage, chatHeading)
+        add(chatPage, chatCore, 105)
         val chatStatus = label("Lokale Befehlsübersetzung · kein LLM verbunden", 12f, muted)
         add(chatPage, chatStatus)
         val agentSettings = action("Agent-Einstellungen") {}
@@ -242,7 +263,7 @@ object DotChatHost {
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         workflowScroll.addView(workflowText)
-        add(chatPage, workflowScroll, 170)
+        add(chatPage, workflowScroll, 0, 1f)
         val workflowEntries = ArrayDeque<String>()
         var workflowOpen = false
         var liveTail = ""
@@ -297,10 +318,22 @@ object DotChatHost {
         composer.addView(input, LinearLayout.LayoutParams(0, dp(52), 1f))
         composer.addView(run, LinearLayout.LayoutParams(dp(92), dp(52)).apply { marginStart = dp(7) })
         add(chatPage, composer)
+        // The composer is never part of a scrolling region. Reduce the decorative
+        // area when the IME or split-screen leaves little vertical space.
+        fun adaptChatHeight() {
+            val compact = input.hasFocus() || (chatPage.height > 0 && chatPage.height < dp(480))
+            val visibility = if (compact) View.GONE else View.VISIBLE
+            for (view in listOf(chatHeading, chatCore, chatStatus, agentSettings)) {
+                if (view.visibility != visibility) view.visibility = visibility
+            }
+        }
+        input.setOnFocusChangeListener { _, _ -> adaptChatHeight() }
+        chatPage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adaptChatHeight() }
         fun prepare(command: String) {
             show(chatPage, chat)
             input.setText(command)
             input.setSelection(input.text.length)
+            chatPage.requestFocus()
         }
         fun beginWorkflow() {
             workflowEntries.clear()
