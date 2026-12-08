@@ -1,124 +1,116 @@
 package com.nexusforge.ide
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import java.util.UUID
+import java.util.Locale
 
-enum class LoopPhase {
-    IDLE,
-    RUNNING,
-    COMPLETED,
-    ERROR
-}
+enum class LoopPhase { IDLE, RUNNING, COMPLETED, ERROR }
 
 data class AgentLoopState(
     val phase: LoopPhase = LoopPhase.IDLE,
     val step: Int = 0,
-    val maxSteps: Int = 4,
+    val maxSteps: Int = 1,
     val lastSummary: String = "Bereit"
 )
+
+object DotCommandPlanner {
+    private val shellCommands = setOf("ls", "pwd", "cd", "echo", "cat", "git", "pkg", "apt", "apt-get", "python", "python3", "pip", "pip3", "node", "npm", "npx", "proot-distro", "uname", "df", "du", "whoami", "which", "command", "mkdir", "touch", "cp", "mv", "find", "grep", "curl", "wget", "bash", "sh", "make", "clang", "cmake", "java", "javac", "ssh", "tar", "unzip", "zip", "chmod", "sed", "awk", "head", "tail", "date", "id", "true", "false", "sleep", "printf")
+    fun plan(input: String): String? {
+        val raw = input.trim()
+        if (raw.isEmpty() || raw.any { it == '\n' || it == '\r' || it.isISOControl() }) return null
+        val lower = raw.lowercase(Locale.ROOT)
+        if (lower.startsWith("shell:")) return raw.substringAfter(':').trim().takeIf { it.isNotEmpty() }
+        if (lower.startsWith("installiere") && (lower.contains("werkzeug") || lower.contains("tools") || lower.contains("entwicklungsumgebung"))) {
+            return "pkg update -y && pkg install -y git curl wget python nodejs clang make cmake pkg-config openssh zip unzip proot-distro"
+        }
+        if (lower.matches(Regex("(installiere|richte ein) ubuntu[.!]?"))) {
+            return "pkg install -y proot-distro && proot-distro install ubuntu"
+        }
+        if (lower.matches(Regex("(starte|öffne|oeffne|login) ubuntu[.!]?"))) {
+            return "proot-distro login ubuntu"
+        }
+        if (lower.matches(Regex("(aktualisiere|update) (alle )?(pakete|termux)[.!]?"))) return "pkg update -y && pkg upgrade -y"
+        if (lower.matches(Regex("zeige (mir )?(die )?(dateien|ordner)[.!]?"))) return "ls -la"
+        if (lower.matches(Regex("zeige (mir )?(den )?(aktuellen )?(ordner|pfad)[.!]?"))) return "pwd"
+        return raw.takeIf { it.substringBefore(' ').substringBefore('\t') in shellCommands }
+    }
+}
 
 class AutonomousAgentLoop(
     private val sessionBridge: TermuxSessionBridge,
     private val redactor: SecretRedactor = SecretRedactor,
-    private val maxSteps: Int = 4
+    private val maxSteps: Int = 1
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var currentJob: Job? = null
-
-    private val _state = MutableStateFlow(AgentLoopState(maxSteps = maxSteps))
+    private val _state = MutableStateFlow(AgentLoopState())
     val state: StateFlow<AgentLoopState> = _state.asStateFlow()
 
     fun start(goal: String, onLog: (String) -> Unit) {
-        val cleanGoal = redactor.redact(goal.trim())
-        if (cleanGoal.isEmpty()) return
-
-        currentJob?.cancel()
+        if (currentJob?.isActive == true) return
+        val command = DotCommandPlanner.plan(goal)
+        if (command == null) {
+            fail("Anweisung nicht erkannt. Verwende einen bekannten Auftrag oder shell: <Befehl>.", onLog)
+            return
+        }
+        val session = sessionBridge.currentSession()
+        if (session == null || !session.isRunning) {
+            fail("Keine aktive Terminal-Sitzung.", onLog)
+            return
+        }
+        _state.value = AgentLoopState(LoopPhase.RUNNING, 1, 1, "Befehl läuft")
+        onLog("[EXEC] " + redactor.redact(command))
+        // Split the marker in the echoed input so it cannot be mistaken for output.
+        val id = UUID.randomUUID().toString().replace("-", "").take(12)
+        val marker = "__DOT_" + id + "__"
+        val resultPattern = Regex("(?m)^" + Regex.escape(marker) + "([0-9]{1,3})[ \\t]*$")
+        val quoted = "'" + command.replace("'", "'\\''") + "'"
+        val dollar = '$'
+        val payload = "eval " + quoted + "; printf '\\n%s%s%d\\n' '__DOT_' '" + id + "__' \""+ dollar +"?\""
         currentJob = scope.launch {
-            _state.value = AgentLoopState(
-                phase = LoopPhase.RUNNING,
-                step = 1,
-                maxSteps = maxSteps,
-                lastSummary = "Starte Ziel: $cleanGoal"
-            )
-            onLog("[LOOP 1/$maxSteps] Ziel: $cleanGoal")
-
-            for (stepIndex in 1..maxSteps) {
-                if (!isActive) return@launch
-
-                val command = buildStepCommand(cleanGoal, stepIndex)
-                val safeCommand = redactor.redact(command)
-                _state.value = _state.value.copy(
-                    phase = LoopPhase.RUNNING,
-                    step = stepIndex,
-                    lastSummary = "Sende Schritt $stepIndex: $safeCommand"
-                )
-                onLog("[EXEC $stepIndex/$maxSteps] $safeCommand")
-
-                val sent = sessionBridge.sendCommand(command)
-                if (!sent) {
-                    val errMsg = "[ERR] Keine aktive TerminalSession verfügbar"
-                    _state.value = _state.value.copy(
-                        phase = LoopPhase.ERROR,
-                        step = stepIndex,
-                        lastSummary = errMsg
-                    )
-                    onLog(errMsg)
-                    return@launch
+            try {
+                session.write(payload + "\n")
+                val result = withTimeoutOrNull(30 * 60 * 1000L) {
+                    var found: Int? = null
+                    while (isActive && found == null) {
+                        val transcript = session.emulator?.screen?.transcriptText.orEmpty()
+                        found = resultPattern.find(transcript)?.groupValues?.get(1)?.toIntOrNull()
+                        if (found == null) {
+                            if (!session.isRunning) break
+                            delay(500)
+                        }
+                    }
+                    found
                 }
-
-                val snapshot = captureSessionSnapshot()
-                onLog("[OUT $stepIndex/$maxSteps] $snapshot")
-
-                if (stepIndex == maxSteps) {
-                    val doneMsg = "[DONE] Loop nach $stepIndex Schritten abgeschlossen"
-                    _state.value = _state.value.copy(
-                        phase = LoopPhase.COMPLETED,
-                        step = stepIndex,
-                        lastSummary = doneMsg
-                    )
-                    onLog(doneMsg)
-                    return@launch
+                when (result) {
+                    0 -> {
+                        _state.value = AgentLoopState(LoopPhase.COMPLETED, 1, 1, "Exit-Code 0")
+                        onLog("[OK] Befehl erfolgreich beendet (Exit-Code 0). Ausgabe im Shell-Tab.")
+                    }
+                    null -> fail("Kein bestätigter Exit-Code. Prüfe die Shell; der Prozess kann noch laufen.", onLog)
+                    else -> fail("Befehl fehlgeschlagen (Exit-Code $result). Details im Shell-Tab.", onLog)
                 }
-
-                delay(1200L)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fail("Terminalfehler: " + redactor.redact(e.message.orEmpty()), onLog)
             }
         }
+    }
+
+    private fun fail(message: String, onLog: (String) -> Unit) {
+        _state.value = AgentLoopState(LoopPhase.ERROR, 1, 1, message)
+        onLog("[ERR] $message")
     }
 
     fun stop(onLog: (String) -> Unit) {
         currentJob?.cancel()
         currentJob = null
-        val msg = "[STOP] AutonomousAgentLoop gestoppt"
-        _state.value = _state.value.copy(phase = LoopPhase.IDLE, lastSummary = msg)
+        val msg = "Überwachung beendet. Ein laufender Shell-Prozess wurde nicht abgebrochen."
+        _state.value = AgentLoopState(LoopPhase.IDLE, lastSummary = msg)
         onLog(msg)
-    }
-
-    private fun buildStepCommand(goal: String, stepIndex: Int): String {
-        // Bei direktem Shell-Befehl beim ersten Schritt ausführen, sonst Status prüfen
-        if (stepIndex == 1 && !goal.contains(" ") && goal.matches(Regex("[a-zA-Z0-9_./-]+"))) {
-            return goal
-        }
-        return if (stepIndex == 1) goal else "echo \"[agent-check step=$stepIndex] pwd=\$(pwd)\""
-    }
-
-    private fun captureSessionSnapshot(): String {
-        val session = sessionBridge.currentSession() ?: return "Session nicht aktiv"
-        val transcript = session.emulator?.screen?.transcriptText ?: return "Kein Screen-Buffer verfügbar"
-        val tail = transcript
-            .lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .lastOrNull()
-            .orEmpty()
-        val redacted = redactor.redact(tail)
-        return if (redacted.isBlank()) "Befehl gesendet" else redacted.take(180)
     }
 }
