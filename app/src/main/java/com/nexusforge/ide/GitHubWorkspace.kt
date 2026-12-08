@@ -136,4 +136,62 @@ object GitHubWorkspace {
         val dest = destination(name)
         return "shell: if [ -z \"\$(git -C \"$dest\" status --porcelain)\" ]; then git -C \"$dest\" pull --ff-only; else printf '%s\\n' 'Lokale Änderungen vorhanden; Update abgebrochen.' >&2; false; fi"
     }
+
+    // Read a bounded set of real source files, pinned to the same immutable commit.
+    fun sourceReview(p: GitHubProject, token: String): SourceReview {
+        val root = "/repos/" + (normalize(p.fullName) ?: error("Ungültiges Repository"))
+        val commit = JSONObject(get(root + "/commits/" + encode(p.defaultBranch), token))
+        val sha = commit.getString("sha")
+        val treeSha = commit.getJSONObject("commit").getJSONObject("tree").getString("sha")
+        val tree = JSONObject(get(root + "/git/trees/" + treeSha + "?recursive=1", token))
+        val items = tree.getJSONArray("tree")
+        val candidates = (0 until items.length()).map { items.getJSONObject(it) }
+            .filter { it.optString("type") == "blob" && it.optLong("size", Long.MAX_VALUE) in 1..24000 && reviewable(it.getString("path")) }
+            .sortedWith(compareBy<JSONObject> { reviewPriority(it.getString("path")) }.thenBy { it.getString("path") })
+        val files = mutableListOf<ReviewFile>()
+        var remaining = 28000
+        for (item in candidates.take(20)) {
+            if (files.size >= 8 || remaining < 1000) break
+            val blob = JSONObject(get(root + "/git/blobs/" + item.getString("sha"), token))
+            if (blob.optString("encoding") != "base64") continue
+            val text = String(android.util.Base64.decode(blob.getString("content"), android.util.Base64.DEFAULT), Charsets.UTF_8)
+            if (text.indexOf('\u0000') >= 0) continue
+            val clean = SecretRedactor.redact(text).take(minOf(6000, remaining))
+            files.add(ReviewFile(item.getString("path"), clean, clean.length < text.length))
+            remaining -= clean.length
+        }
+        check(files.isNotEmpty()) { "Keine geeigneten Quelltextdateien im begrenzten Review gefunden." }
+        return SourceReview(p.fullName, sha, candidates.size, tree.optBoolean("truncated"), files)
+    }
+
+    fun reviewable(path: String): Boolean {
+        val parts = path.lowercase(java.util.Locale.ROOT).split('/')
+        if (parts.any { it.startsWith(".env") || it.contains("secret") || it.contains("credential") || it.contains("private") || it in setOf(".git", "node_modules", "vendor", "build", "dist", "fixtures", "certs", "keys") }) return false
+        val name = parts.last()
+        return name in setOf("package.json", "pyproject.toml", "requirements.txt", "build.gradle", "build.gradle.kts", "dockerfile", "docker-compose.yml", "compose.yml", "readme.md", "go.mod", "cargo.toml") ||
+            name.substringAfterLast('.', "") in setOf("kt", "java", "py", "js", "ts", "tsx", "jsx", "go", "rs", "rb", "php", "cs", "swift")
+    }
+
+    private fun reviewPriority(path: String): Int {
+        val name = path.substringAfterLast('/').lowercase(java.util.Locale.ROOT)
+        return when {
+            name in setOf("package.json", "pyproject.toml", "build.gradle", "build.gradle.kts", "requirements.txt", "dockerfile") -> 0
+            name in setOf("main.py", "app.py", "index.ts", "index.js", "server.ts", "server.js", "main.kt") -> 1
+            name == "readme.md" -> 2
+            else -> 3
+        }
+    }
+}
+
+data class ReviewFile(val path: String, val text: String, val truncated: Boolean)
+data class SourceReview(val project: String, val commit: String, val candidates: Int, val treeTruncated: Boolean, val files: List<ReviewFile>) {
+    fun preview(): String = buildString {
+        appendLine(project + " @ " + commit.take(12))
+        appendLine("Stichprobe: " + files.size + " von " + candidates + " geeigneten Dateien. Kein vollständiges Audit.")
+        if (treeTruncated) appendLine("GitHub-Dateibaum unvollständig.")
+        for (file in files) {
+            appendLine("\n--- " + file.path + (if (file.truncated) " (gekürzt / redigiert)" else "") + " ---")
+            appendLine(file.text)
+        }
+    }
 }
