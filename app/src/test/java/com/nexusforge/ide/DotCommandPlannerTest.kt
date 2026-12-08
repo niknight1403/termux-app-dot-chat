@@ -35,4 +35,25 @@ class DotCommandPlannerTest {
         assertNull(DotCommandPlanner.plan("installiere keine Werkzeuge"))
         assertNull(DotCommandPlanner.plan("shell: pwd\nls"))
     }
+    @Test fun conversationalRequestsTranslateToRealSteps() {
+        assertEquals("pwd", DotToolCatalog.resolve("Kannst du mir zeigen den aktuellen Pfad?")?.single()?.command ?: DotToolCatalog.resolve("Kannst du mir den aktuellen Pfad zeigen?")?.single()?.command)
+        assertEquals("ls -la", DotToolCatalog.resolve("Bitte zeig mir die Dateien!")!!.single().command)
+        assertEquals("git status --short --branch", DotToolCatalog.resolve("Wie ist der Git Status?")!!.single().command)
+        assertEquals("cd -- '/root/villaforge' && pwd", DotToolCatalog.resolve("Wechsle in den Ordner /root/villaforge")!!.single().command)
+        assertEquals("ls -la -- 'my project'", DotToolCatalog.resolve("Zeige Dateien im Ordner my project")!!.single().command)
+        val steps = DotToolCatalog.resolve("Finde meine Projektdateien und danach teste das Node Projekt")!!
+        assertEquals(3, steps.size)
+        assertTrue(steps.first().command.startsWith("find ."))
+        assertEquals("npm test", steps.last().command)
+    }
+    @Test fun unsupportedProseAndUnsafePathsAreNotExecuted() {
+        assertNull(DotToolCatalog.resolve("Installiere keine Werkzeuge"))
+        assertNull(DotToolCatalog.resolve("Wechsle in den Ordner /tmp; id"))
+        assertNull(DotToolCatalog.resolve("Erstelle einen Ordner $(id)"))
+        assertNull(DotToolCatalog.resolve("Wechsle in den Ordner ../other"))
+        assertNull(DotToolCatalog.resolve("Zeige Dateien und danach irgendwas unbekanntes"))
+        assertNull(DotToolCatalog.resolve("shell: pwd"))
+        assertTrue(DotToolCatalog.tools.size >= 40)
+        assertEquals(DotToolCatalog.tools.size, DotToolCatalog.tools.map { it.id }.distinct().size)
+    }
 }
