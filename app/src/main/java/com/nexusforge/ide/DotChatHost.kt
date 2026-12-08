@@ -49,6 +49,10 @@ object DotChatHost {
     fun attach(activity: TermuxActivity, container: FrameLayout?) {
         if (container == null) return
 
+<<<<<<< HEAD
+=======
+        // Stellt sicher, dass ComposeView auch in Activities ohne ComponentActivity-Base sicher lebt
+>>>>>>> origin/feat/dot-chat-agent
         ViewTreeLifecycleOwner.get(activity.window.decorView)?.let {
             ViewTreeLifecycleOwner.set(container, it)
         }
@@ -61,11 +65,14 @@ object DotChatHost {
 
         val sessionBridge = TermuxSessionBridge(activity)
         val tokenVault = TokenVault(activity.applicationContext)
+<<<<<<< HEAD
         val agentLoop = AutonomousAgentLoop(
             sessionBridge = sessionBridge,
             redactor = SecretRedactor,
             maxSteps = 3
         )
+=======
+>>>>>>> origin/feat/dot-chat-agent
 
         val composeView = ComposeView(activity).apply {
             id = android.view.View.generateViewId()
@@ -77,9 +84,14 @@ object DotChatHost {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 DotChatSplitPanel(
+<<<<<<< HEAD
                     agentLoop = agentLoop,
                     tokenVault = tokenVault,
                     redactor = SecretRedactor
+=======
+                    sessionBridge = sessionBridge,
+                    tokenVault = tokenVault
+>>>>>>> origin/feat/dot-chat-agent
                 )
             }
         }
@@ -91,6 +103,7 @@ object DotChatHost {
 
 @Composable
 private fun DotChatSplitPanel(
+<<<<<<< HEAD
     agentLoop: AutonomousAgentLoop,
     tokenVault: TokenVault,
     redactor: SecretRedactor
@@ -103,6 +116,14 @@ private fun DotChatSplitPanel(
             redactor.redact("Dot Chat bereit • AutonomousAgentLoop + SecretRedactor aktiv")
         )
     }
+=======
+    sessionBridge: TermuxSessionBridge,
+    tokenVault: TokenVault
+) {
+    val modelName by tokenVault.modelName.collectAsState()
+    var inputText by remember { mutableStateOf("") }
+    val logs = remember { mutableStateListOf("Dot Chat bereit • Session-Bridge aktiv") }
+>>>>>>> origin/feat/dot-chat-agent
 
     Surface(
         modifier = Modifier
@@ -121,7 +142,11 @@ private fun DotChatSplitPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
+<<<<<<< HEAD
                     text = "DOT CHAT • ${loopState.phase.name} (${loopState.step}/${loopState.maxSteps})",
+=======
+                    text = "DOT CHAT • TERMUX AGENT",
+>>>>>>> origin/feat/dot-chat-agent
                     color = androidx.compose.ui.graphics.Color(0xFF00E5FF),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -171,7 +196,11 @@ private fun DotChatSplitPanel(
                     singleLine = true,
                     placeholder = {
                         Text(
+<<<<<<< HEAD
                             text = "Ziel oder Befehl an AgentLoop...",
+=======
+                            text = "Befehl oder Aufgabe...",
+>>>>>>> origin/feat/dot-chat-agent
                             fontSize = 12.sp,
                             color = androidx.compose.ui.graphics.Color(0xFF8B949E)
                         )
@@ -191,6 +220,7 @@ private fun DotChatSplitPanel(
 
                 Button(
                     onClick = {
+<<<<<<< HEAD
                         val raw = inputText.trim()
                         if (raw.isNotEmpty()) {
                             if (loopState.phase == LoopPhase.RUNNING) {
@@ -201,20 +231,38 @@ private fun DotChatSplitPanel(
                             }
                         } else if (loopState.phase == LoopPhase.RUNNING) {
                             agentLoop.stop { line -> logs.add(redactor.redact(line)) }
+=======
+                        val cmd = inputText.trim()
+                        if (cmd.isNotEmpty()) {
+                            val sent = sessionBridge.sendCommand(cmd)
+                            logs.add(
+                                if (sent) "→ $cmd"
+                                else "! Keine aktive TerminalSession gefunden"
+                            )
+                            inputText = ""
+>>>>>>> origin/feat/dot-chat-agent
                         }
                     },
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
+<<<<<<< HEAD
                         containerColor = if (loopState.phase == LoopPhase.RUNNING) {
                             androidx.compose.ui.graphics.Color(0xFFFF4DA6)
                         } else {
                             androidx.compose.ui.graphics.Color(0xFF00E5FF)
                         },
+=======
+                        containerColor = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+>>>>>>> origin/feat/dot-chat-agent
                         contentColor = androidx.compose.ui.graphics.Color(0xFF080A0F)
                     )
                 ) {
                     Text(
+<<<<<<< HEAD
                         text = if (loopState.phase == LoopPhase.RUNNING) "STOP" else "RUN",
+=======
+                        text = "RUN",
+>>>>>>> origin/feat/dot-chat-agent
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
