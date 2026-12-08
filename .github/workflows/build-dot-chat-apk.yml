@@ -120,3 +120,46 @@ jobs:
           path: ${{ runner.temp }}/apk-out/
           if-no-files-found: error
           retention-days: 14
+
+      - name: ARM64 APK separat hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: termux-dot-chat-arm64-${{ github.run_number }}
+          path: ${{ runner.temp }}/apk-out/*_arm64-v8a.apk
+          if-no-files-found: error
+          retention-days: 14
+        if: ${{ inputs.build_type != 'release' }}
+
+      - name: KVM für Android-Emulator aktivieren
+        if: ${{ inputs.build_type != 'release' }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Android 16 APK Installations- und Starttest
+        if: ${{ inputs.build_type != 'release' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install "$RUNNER_TEMP/apk-out/termux-app_apt-android-7-debug_universal.apk"
+            adb shell pm path com.termux
+            adb shell am start -W -n com.termux/.app.TermuxActivity
+            sleep 15
+            adb shell pidof com.termux
+            adb logcat -d -b crash > "$RUNNER_TEMP/termux-crashes.txt"
+            if grep -F 'Process: com.termux,' "$RUNNER_TEMP/termux-crashes.txt"; then exit 1; fi
+
+      - name: Crashdiagnose hochladen
+        if: ${{ always() && inputs.build_type != 'release' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-install-diagnostics-${{ github.run_number }}
+          path: ${{ runner.temp }}/termux-crashes.txt
+          if-no-files-found: ignore
+          retention-days: 14
