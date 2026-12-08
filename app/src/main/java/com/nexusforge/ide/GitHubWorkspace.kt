@@ -134,7 +134,49 @@ object GitHubWorkspace {
     }
     fun updateCommand(name: String): String {
         val dest = destination(name)
-        return "shell: if [ -z \"\$(git -C \"$dest\" status --porcelain)\" ]; then git -C \"$dest\" pull --ff-only; else printf '%s\\n' 'Lokale Änderungen vorhanden; Update abgebrochen.' >&2; false; fi"
+        return "shell: changes=\$(git -C \"$dest\" status --porcelain) && " +
+            "if [ -z \"\$changes\" ]; then git -C \"$dest\" pull --ff-only; else printf '%s\\n' 'Lokale Änderungen vorhanden; Update abgebrochen.' >&2; false; fi"
+    }
+
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    fun branchCommand(p: GitHubProject): String {
+        val dest = destination(p.fullName)
+        val base = shellQuote(p.defaultBranch)
+        return "shell: changes=\$(git -C \"$dest\" status --porcelain) && " +
+            "if [ -n \"\$changes\" ]; then printf '%s\\n' 'Arbeitsbaum nicht sauber; Branch-Erstellung abgebrochen.' >&2; false; " +
+            "else git -C \"$dest\" fetch origin $base && git -C \"$dest\" switch --no-track -c dot/review-\$(date +%Y%m%d-%H%M%S) FETCH_HEAD; fi"
+    }
+
+    fun diffCommand(name: String): String {
+        val dest = destination(name)
+        return "shell: git -C \"$dest\" status --short && git -C \"$dest\" diff --stat && git -C \"$dest\" diff --cached --stat && git -C \"$dest\" diff --check && git -C \"$dest\" diff --cached --check"
+    }
+
+    fun fullDiffCommand(name: String): String {
+        val dest = destination(name)
+        return "shell: git -C \"$dest\" --no-pager diff && git -C \"$dest\" --no-pager diff --cached"
+    }
+
+    private fun branchGuard(dest: String): String =
+        "branch=\$(git -C \"$dest\" symbolic-ref --quiet --short HEAD) && case \"\$branch\" in dot/review-*) "
+
+    fun commitCommand(name: String): String {
+        val dest = destination(name)
+        return "shell: " + branchGuard(dest) +
+            "git -C \"$dest\" diff --cached --check && git -C \"$dest\" commit -m 'DOT: geprüfte Änderungen'; " +
+            ";; *) printf '%s\\n' 'Nur auf einem DOT-Arbeitsbranch zulässig.' >&2; false ;; esac"
+    }
+
+    fun draftPullRequestCommand(p: GitHubProject): String {
+        val name = normalize(p.fullName) ?: error("Ungültiges Repository")
+        val dest = destination(name)
+        val base = shellQuote(p.defaultBranch)
+        return "shell: " + branchGuard(dest) +
+            "changes=\$(git -C \"$dest\" status --porcelain) && [ -z \"\$changes\" ] && " +
+            "gh auth status && git -C \"$dest\" -c push.followTags=false push 'https://github.com/$name.git' \"HEAD:refs/heads/\$branch\" && " +
+            "gh pr create --repo '$name' --base $base --head \"\$branch\" --draft --title 'DOT: Verbesserungsvorschlag' --body 'Entwurf: Änderungen und Testergebnisse vor Merge prüfen.'; " +
+            ";; *) printf '%s\\n' 'Nur DOT-Arbeitsbranches dürfen veröffentlicht werden.' >&2; false ;; esac"
     }
 
     // Read a bounded set of real source files, pinned to the same immutable commit.
