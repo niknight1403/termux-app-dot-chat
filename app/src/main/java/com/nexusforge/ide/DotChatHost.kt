@@ -389,6 +389,7 @@ object DotChatHost {
         projectAction("Nach Updates suchen (git fetch)") { GitHubWorkspace.fetchCommand(it.fullName) }
         projectAction("Lokales Update (nur Fast-forward)") { GitHubWorkspace.updateCommand(it.fullName) }
         add(projectContent, action("GitHub-Token & Projektliste leeren") {
+            if (busy) { projectStatus.text = "Bitte laufende Anfrage beenden lassen."; return@action }
             tokenField.text.clear()
             selected = null
             report.text = ""
