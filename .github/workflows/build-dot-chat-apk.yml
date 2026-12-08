@@ -117,7 +117,7 @@ jobs:
           ls -lh
 
       - name: APK als GitHub-Artifact hochladen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: termux-dot-chat-apk-${{ inputs.build_type || 'debug' }}-${{ github.run_number }}
           path: ${{ runner.temp }}/apk-out/
@@ -125,7 +125,7 @@ jobs:
           retention-days: 14
 
       - name: ARM64 APK separat hochladen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: termux-dot-chat-arm64-${{ github.run_number }}
           path: ${{ runner.temp }}/apk-out/*_arm64-v8a.apk
@@ -161,7 +161,7 @@ jobs:
 
       - name: Crashdiagnose hochladen
         if: ${{ always() && inputs.build_type != 'release' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-install-diagnostics-${{ github.run_number }}
           path: |
