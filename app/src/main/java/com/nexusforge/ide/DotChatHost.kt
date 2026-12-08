@@ -334,6 +334,7 @@ object DotChatHost {
                     run.isEnabled = true
                     chatStatus.text = state.lastSummary
                 } else {
+                    if (run.isEnabled) run.text = "Stopp"
                     chatStatus.text = "● Schritt ${state.step}/${state.maxSteps} · " + state.lastSummary
                 }
             }
@@ -349,6 +350,8 @@ object DotChatHost {
                 if (command.isNotEmpty()) {
                     message(command, true)
                     input.text.clear()
+                    (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(input.windowToken, 0)
+                    input.clearFocus()
                     if (extraIntent?.invoke(command) != true) {
                         beginWorkflow()
                         loop.start(command, ::onAgentLog)
@@ -747,7 +750,7 @@ object DotChatHost {
             }
             chatRequest("KI-Werkzeugplan erstellen", { CodeReviewClient.planTools(command, gateway, model, key) }) { ids ->
                 val steps = DotToolCatalog.byIds(ids)
-                val toolsForPlan = DotToolCatalog.tools.filter { it.id in ids }
+                val toolsForPlan = ids.map { id -> DotToolCatalog.tools.first { it.id == id } }
                 val titles = toolsForPlan.joinToString("\n") { it.title }
                 workflowEntries.addLast("[PLAN] " + titles)
                 renderWorkflow()
