@@ -22,6 +22,11 @@ def find(predicate, timeout=45):
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             pass
         time.sleep(2)
+    try:
+        root = snapshot()
+        print("Visible UI:", [(n.get("text"), n.get("content-desc"), n.get("resource-id")) for n in root.iter("node") if n.get("text") or n.get("content-desc") or n.get("resource-id")], flush=True)
+    except Exception as exc:
+        print("UI diagnostic failed:", str(exc), flush=True)
     raise AssertionError("Expected UI element missing")
 
 def tap(predicate):
@@ -52,6 +57,9 @@ tap(rid("orbit_chat"))
 find(text("Auftrag eingeben …"))
 tap(lambda a: a.get("text", "").endswith("Tools"))
 find(text("Werkzeuge"))
+tap(text("Werkzeuge suchen"))
+adb("shell", "input", "text", "Dateien")
+find(text("Dateien"))
 tap(lambda a: a.get("text", "").startswith("Dateien anzeigen"))
 find(text("Zeige Dateien"))
 # Real two-step command. The first input is populated by the tool button.
