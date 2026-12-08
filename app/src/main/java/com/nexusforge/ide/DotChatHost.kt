@@ -226,6 +226,8 @@ object DotChatHost {
         add(chatPage, QuantumCore(activity), 105)
         val chatStatus = label("Lokale Befehlsübersetzung · kein LLM verbunden", 12f, muted)
         add(chatPage, chatStatus)
+        val agentSettings = action("Agent-Einstellungen") {}
+        add(chatPage, agentSettings, 42)
         val workflowToggle = action("▸ Live-Workflow · Bereit") {}
         workflowToggle.contentDescription = "Live-Workflow auf- oder zuklappen"
         add(chatPage, workflowToggle, 46)
@@ -244,10 +246,11 @@ object DotChatHost {
         val workflowEntries = ArrayDeque<String>()
         var workflowOpen = false
         var liveTail = ""
+        var externalWorkflowStatus: String? = null
         fun workflowTitle() {
             val state = loop.state.value
             val icon = if (workflowOpen) "▾" else "▸"
-            val status = when (state.phase) {
+            val status = externalWorkflowStatus ?: when (state.phase) {
                 LoopPhase.RUNNING -> "Läuft ${state.step}/${state.maxSteps}"
                 LoopPhase.COMPLETED -> "${state.maxSteps}/${state.maxSteps} bestätigt"
                 LoopPhase.ERROR -> "Fehler · ${state.step}/${state.maxSteps}"
@@ -301,6 +304,7 @@ object DotChatHost {
         }
         fun beginWorkflow() {
             workflowEntries.clear()
+            externalWorkflowStatus = null
             liveTail = ""
             workflowOpen = true
             workflowScroll.visibility = View.VISIBLE
@@ -319,6 +323,7 @@ object DotChatHost {
                     while (workflowEntries.size > 100) workflowEntries.removeFirst()
                     while (workflowEntries.sumOf { it.length } > 30000 && workflowEntries.size > 1) workflowEntries.removeFirst()
                 }
+                externalWorkflowStatus = null
                 renderWorkflow()
                 val state = loop.state.value
                 if (line.startsWith("[DONE]") || line.startsWith("[ERR]") || line.startsWith("[SHELL]") || line.startsWith("[STOP]")) {
@@ -595,6 +600,178 @@ object DotChatHost {
         }, 52)
         add(projectContent, label("DEINE REPOSITORIES", 12f, muted, true))
         add(projectContent, resultList)
+        // Optional model planning shares the session-only gateway settings.
+        var plannerEndpoint: String? = null
+        var plannerModel: String? = null
+        agentSettings.setOnClickListener {
+            val settingsContent = column()
+            val gateway = field("HTTPS-Modell-Gateway")
+            val model = field("Modellname")
+            val key = field("Modell-API-Key (nur Sitzung)", true)
+            gateway.setText(gatewayField.text)
+            model.setText(modelField.text)
+            key.setText(modelKeyField.text)
+            val enable = CheckBox(activity).apply {
+                text = "KI-Werkzeugauswahl für unbekannte Aufträge"
+                setTextColor(white)
+                isChecked = plannerEndpoint != null
+            }
+            add(settingsContent, label("Lokale Standardaufträge laufen ohne KI. Bei aktivierter KI-Planung werden unbekannte Aufträge an dein Gateway gesendet. Es sind nur registrierte Werkzeuge zulässig; Systemänderungen aus einem KI-Plan erfordern Freigabe. Anbieter können Kosten verursachen.", 13f, muted))
+            add(settingsContent, gateway, 52)
+            add(settingsContent, model, 52)
+            add(settingsContent, key, 52)
+            add(settingsContent, enable)
+            val settingsScroll = ScrollView(activity).apply { addView(settingsContent) }
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("DOT Agent konfigurieren")
+                .setView(settingsScroll)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Übernehmen") { _, _ ->
+                    val endpoint = if (enable.isChecked) try { CodeReviewClient.endpoint(gateway.text.toString()) }
+                        catch (_: Exception) { null } else null
+                    if (enable.isChecked && (endpoint == null || model.text.toString().isBlank())) {
+                        message("KI-Planer nicht aktiviert: gültiges HTTPS-Gateway und Modell erforderlich.")
+                    } else {
+                        gatewayField.setText(gateway.text)
+                        modelField.setText(model.text)
+                        modelKeyField.setText(key.text)
+                        plannerEndpoint = endpoint
+                        plannerModel = if (endpoint != null) model.text.toString().trim() else null
+                        message(if (endpoint != null) "KI-Planer für dieses Gateway aktiviert." else "KI-Planer deaktiviert. Lokale Werkzeuge bleiben verfügbar.")
+                        if (loop.state.value.phase != LoopPhase.RUNNING) chatStatus.text = if (endpoint != null) "Lokale Werkzeuge + optionaler KI-Planer" else "Lokale Agentenwerkzeuge"
+                    }
+                    key.text.clear()
+                }.show()
+        }
+
+        fun <T> chatRequest(title: String, task: () -> T, done: (T) -> Unit) {
+            if (busy) { message("Eine Projekt- oder Modellanfrage läuft bereits."); return }
+            busy = true
+            beginWorkflow()
+            run.isEnabled = false
+            run.text = "Lädt …"
+            externalWorkflowStatus = title
+            workflowEntries.addLast("[STEP] " + title)
+            renderWorkflow()
+            executor.execute {
+                try {
+                    val result = task()
+                    activity.runOnUiThread {
+                        busy = false
+                        if (!activity.isDestroyed) {
+                            run.isEnabled = true
+                            run.text = "Senden"
+                            externalWorkflowStatus = "Anfrage abgeschlossen"
+                            workflowEntries.addLast("[OK] " + title + " abgeschlossen")
+                            chatStatus.text = "Anfrage abgeschlossen"
+                            renderWorkflow()
+                            done(result)
+                        }
+                    }
+                } catch (e: Exception) {
+                    activity.runOnUiThread {
+                        busy = false
+                        if (!activity.isDestroyed) {
+                            run.isEnabled = true
+                            run.text = "Senden"
+                            val error = SecretRedactor.redact(e.message ?: "Anfrage fehlgeschlagen")
+                            externalWorkflowStatus = "Fehler"
+                            workflowEntries.addLast("[ERR] " + error)
+                            chatStatus.text = "Anfrage fehlgeschlagen"
+                            renderWorkflow()
+                            message("Fehler: " + error)
+                        }
+                    }
+                }
+            }
+        }
+
+        fun resolveProject(name: String?, current: GitHubProject?, token: String): GitHubProject {
+            if (name == null) return current ?: error("Repository angeben, z. B. Lade Repository owner/name.")
+            val full = GitHubWorkspace.normalize(name)
+            if (full != null) return GitHubWorkspace.load(full, token)
+            val matches = GitHubWorkspace.list(token).filter { it.fullName.substringAfter('/').equals(name, true) }
+            require(matches.size == 1) { if (matches.isEmpty()) "Projekt nicht gefunden. owner/name eingeben." else "Mehrere Projekte mit diesem Namen. owner/name eingeben." }
+            return matches.first()
+        }
+
+        extraIntent = route@ { command ->
+            val intent = DotProjectIntent.parse(command)
+            if (intent != null) {
+                val token = tokenField.text.toString().trim()
+                val current = selected
+                if (intent.operation == ProjectOperation.LIST) {
+                    chatRequest("GitHub-Projektliste laden", { GitHubWorkspace.list(token) }) { list ->
+                        resultList.removeAllViews()
+                        for (p in list) add(resultList, action(p.fullName) { displayProject(p) }, 48)
+                        val result = list.take(35).joinToString("\n") { it.fullName }
+                        message("${list.size} Projekte geladen:\n" + result + if (list.size > 35) "\nWeitere Projekte im GitHub Workspace." else "")
+                    }
+                } else {
+                    chatRequest("GitHub-Projekt laden", {
+                        val p = resolveProject(intent.name, current, token)
+                        val analysis = if (intent.operation == ProjectOperation.ANALYZE) GitHubWorkspace.analyze(p, token) else null
+                        p to analysis
+                    }) { (p, analysis) ->
+                        displayProject(p)
+                        when (intent.operation) {
+                            ProjectOperation.OPEN -> message("Repository geladen: " + p.fullName + "\nBranch: " + p.defaultBranch + "\nSprache: " + p.language + "\nAuftrag: Analysiere Projekt")
+                            ProjectOperation.ANALYZE -> {
+                                report.text = SecretRedactor.redact(analysis.orEmpty())
+                                message(analysis.orEmpty())
+                            }
+                            ProjectOperation.CLONE, ProjectOperation.STATUS, ProjectOperation.UPDATE -> {
+                                val shellCommand = when (intent.operation) {
+                                    ProjectOperation.CLONE -> GitHubWorkspace.cloneCommand(p)
+                                    ProjectOperation.STATUS -> GitHubWorkspace.statusCommand(p.fullName)
+                                    else -> GitHubWorkspace.updateCommand(p.fullName)
+                                }
+                                externalWorkflowStatus = null
+                                loop.start(shellCommand, ::onAgentLog)
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                return@route true
+            }
+            if (DotToolCatalog.resolve(command) != null || DotCommandPlanner.plan(command) != null) return@route false
+            val endpoint = plannerEndpoint ?: return@route false
+            val gateway = gatewayField.text.toString().trim()
+            val model = modelField.text.toString().trim()
+            val key = modelKeyField.text.toString().trim()
+            val currentEndpoint = try { CodeReviewClient.endpoint(gateway) } catch (_: Exception) { null }
+            if (endpoint != currentEndpoint || model != plannerModel) {
+                message("Gateway geändert. KI-Planer in Agent-Einstellungen erneut freigeben.")
+                return@route true
+            }
+            chatRequest("KI-Werkzeugplan erstellen", { CodeReviewClient.planTools(command, gateway, model, key) }) { ids ->
+                val steps = DotToolCatalog.byIds(ids)
+                val toolsForPlan = DotToolCatalog.tools.filter { it.id in ids }
+                val titles = toolsForPlan.joinToString("\n") { it.title }
+                workflowEntries.addLast("[PLAN] " + titles)
+                renderWorkflow()
+                if (toolsForPlan.any { it.writes }) {
+                    android.app.AlertDialog.Builder(activity)
+                        .setTitle("KI-Plan mit Systemänderungen")
+                        .setMessage(titles + "\n\nDiese Werkzeuge installieren oder aktualisieren Pakete.")
+                        .setNegativeButton("Abbrechen") { _, _ ->
+                            externalWorkflowStatus = "Nicht freigegeben"
+                            workflowEntries.addLast("[STOP] KI-Plan nicht ausgeführt.")
+                            renderWorkflow()
+                        }
+                        .setPositiveButton("Ausführen") { _, _ ->
+                            externalWorkflowStatus = null
+                            loop.startSteps(steps, ::onAgentLog)
+                        }.show()
+                } else {
+                    externalWorkflowStatus = null
+                    loop.startSteps(steps, ::onAgentLog)
+                }
+            }
+            true
+        }
+
         container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {}
             override fun onViewDetachedFromWindow(view: View) { loop.close(); tokenField.text.clear(); modelKeyField.text.clear(); executor.shutdownNow() }
