@@ -32,6 +32,7 @@ object DotCommandPlanner {
         if (raw.isEmpty() || raw.any { it == '\n' || it == '\r' || it.isISOControl() }) return null
         val lower = raw.lowercase(Locale.ROOT)
         if (lower.startsWith("shell:")) return raw.substringAfter(':').trim().takeIf { it.isNotEmpty() }
+        if (lower.matches(Regex("installiere github cli[.!]?"))) return inEnvironment("apt update && apt full-upgrade -y && pkg install -y git gh", "/usr/bin/apt-get update && /usr/bin/apt-get install -y git gh")
         if (lower.matches(Regex("installiere (alle |alles an |die |meine )?(werkzeuge[n]?|tools|entwicklungsumgebung)[.!]?"))) {
             return inEnvironment("apt update && apt full-upgrade -y && pkg install -y git curl wget python nodejs clang make cmake pkg-config openssh zip unzip proot-distro", "/usr/bin/apt-get update && /usr/bin/apt-get install -y git curl wget python3 python3-pip nodejs npm clang make cmake pkg-config openssh-client zip unzip")
         }
