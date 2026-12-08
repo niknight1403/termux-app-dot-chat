@@ -324,6 +324,7 @@ object DotChatHost {
         val resultList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         var selected: GitHubProject? = null
         var sourceReview: SourceReview? = null
+        var proposedPatch: String? = null
         var busy = false
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
         fun <T> request(task: () -> T, done: (T) -> Unit) {
@@ -351,6 +352,7 @@ object DotChatHost {
         fun displayProject(p: GitHubProject) {
             selected = p
             sourceReview = null
+            proposedPatch = null
             repoField.setText(p.fullName)
             report.text = p.fullName + "\n" + (if (p.privateRepo) "Privat" else "Öffentlich") + " · " + p.defaultBranch + "\n" + p.language + "\n" + p.description
         }
@@ -367,6 +369,7 @@ object DotChatHost {
             val token = tokenField.text.toString().trim()
             selected = null
             sourceReview = null
+            proposedPatch = null
             report.text = ""
             request({ GitHubWorkspace.load(name, token) }) { displayProject(it) }
         }, 52)
@@ -384,6 +387,7 @@ object DotChatHost {
             if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
             else {
                 sourceReview = null
+                proposedPatch = null
                 request({ GitHubWorkspace.sourceReview(p, token) }) {
                     if (selected == p) {
                         sourceReview = it
@@ -424,6 +428,64 @@ object DotChatHost {
                     }.show()
             }
         }, 52)
+        add(projectContent, label("KI-PATCH · VORSCHLAG", 12f, cyan, true))
+        val patchTask = field("Konkrete Verbesserung beschreiben")
+        add(projectContent, patchTask, 52)
+        add(projectContent, action("KI-Patch entwerfen") {
+            val review = sourceReview
+            val task = patchTask.text.toString().trim()
+            val gateway = gatewayField.text.toString().trim()
+            val model = modelField.text.toString().trim()
+            val key = modelKeyField.text.toString().trim()
+            if (review == null || busy) { projectStatus.text = "Zuerst Quelltext-Stichprobe laden."; return@action }
+            if (task.isBlank() || task.length > 1000 || model.isBlank()) { projectStatus.text = "Auftrag und Modell eingeben."; return@action }
+            val endpoint = try { CodeReviewClient.endpoint(gateway) } catch (_: Exception) {
+                projectStatus.text = "Gültiges HTTPS-Gateway erforderlich."; return@action
+            }
+            proposedPatch = null
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("KI-Patch anfordern?")
+                .setMessage("Projekt: " + review.project + "\nZiel: " + endpoint + "\nModell: " + model +
+                    "\nAuftrag und geeignete vollständige Quelldateien werden an den Server übertragen. Geheimnisfilter sind nicht vollständig. Kosten hängen vom Anbieter ab. Noch keine Codeänderung.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Einmalig senden") { _, _ ->
+                    request({ CodeReviewClient.proposePatch(review, task, gateway, model, key) }) {
+                        if (sourceReview == review) {
+                            proposedPatch = it
+                            report.text = "PATCH-VORSCHLAG · " + review.commit.take(12) + "\nNicht angewendet.\n\n" + it
+                        }
+                    }
+                }.show()
+        }, 52)
+        add(projectContent, action("Patch erneut anzeigen") {
+            val patch = proposedPatch
+            if (patch == null) projectStatus.text = "Kein gültiger Patch vorhanden."
+            else report.text = patch
+        }, 52)
+        fun preparePatch(apply: Boolean) {
+            val p = selected
+            val review = sourceReview
+            val patch = proposedPatch
+            if (p == null || review == null || patch == null) {
+                projectStatus.text = "Zuerst einen gültigen Patch erzeugen."
+                return
+            }
+            try {
+                prepare(GitHubWorkspace.patchCommand(p, review, patch, apply))
+            } catch (e: Exception) {
+                projectStatus.text = "Patch abgelehnt: " + SecretRedactor.redact(e.message.orEmpty())
+            }
+        }
+        add(projectContent, action("Patch lokal prüfen (git apply --check)") { preparePatch(false) }, 52)
+        add(projectContent, action("Geprüften Patch lokal anwenden") {
+            val patch = proposedPatch
+            if (patch == null) { projectStatus.text = "Kein gültiger Patch vorhanden."; return@action }
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("Patch prüfen und lokal anwenden?")
+                .setMessage("Nur auf einem sauberen DOT-Arbeitsbranch mit exakt dem analysierten Commit. Kein Commit, Push oder Test automatisch.\n\n" + patch)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Auftrag vorbereiten") { _, _ -> preparePatch(true) }.show()
+        }, 52)
         add(projectContent, projectStatus)
         add(projectContent, report)
         add(projectContent, label("LOKALER WORKSPACE", 12f, muted, true))
@@ -461,6 +523,7 @@ object DotChatHost {
             tokenField.text.clear()
             modelKeyField.text.clear()
             sourceReview = null
+            proposedPatch = null
             selected = null
             report.text = ""
             resultList.removeAllViews()
