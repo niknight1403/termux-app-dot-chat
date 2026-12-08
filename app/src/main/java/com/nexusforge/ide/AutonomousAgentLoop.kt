@@ -23,7 +23,7 @@ object DotCommandPlanner {
         if (raw.isEmpty() || raw.any { it == '\n' || it == '\r' || it.isISOControl() }) return null
         val lower = raw.lowercase(Locale.ROOT)
         if (lower.startsWith("shell:")) return raw.substringAfter(':').trim().takeIf { it.isNotEmpty() }
-        if (lower.startsWith("installiere") && (lower.contains("werkzeug") || lower.contains("tools") || lower.contains("entwicklungsumgebung"))) {
+        if (lower.matches(Regex("installiere (alle |alles an |die |meine )?(werkzeuge[n]?|tools|entwicklungsumgebung)[.!]?"))) {
             return "pkg update -y && pkg install -y git curl wget python nodejs clang make cmake pkg-config openssh zip unzip proot-distro"
         }
         if (lower.matches(Regex("(installiere|richte ein) ubuntu[.!]?"))) {
