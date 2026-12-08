@@ -18,7 +18,32 @@ object DotToolCatalog {
     private fun install(id: String, title: String, request: String, termux: String, linux: String, verify: String) =
         DotTool(id, title, request, listOf(refresh, upgrade, packages(termux, linux), step("Installation verifizieren", verify)), true)
 
+    // Install each distinct package once. Project commands are deliberately not part of this pack.
+    private val allToolPacks = DotTool(
+        "all_packs", "Alle Werkzeug-Packs installieren", "Installiere alle Werkzeuge",
+        listOf(
+            step("Paketlisten aktualisieren", env(
+                "apt -o Acquire::Retries=3 update",
+                "/usr/bin/apt-get -o Acquire::Retries=3 update")),
+            step("Systempakete aktualisieren", env(
+                "DEBIAN_FRONTEND=noninteractive apt -y -o Acquire::Retries=3 full-upgrade",
+                "DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -y -o Acquire::Retries=3 upgrade")),
+            step("Alle Entwickler-, Medien-, Netzwerk- und System-Packs installieren", env(
+                "DEBIAN_FRONTEND=noninteractive apt -y -o Acquire::Retries=3 install git gh curl wget python python-pip nodejs clang make cmake pkg-config openssh zip unzip jq ripgrep proot-distro ffmpeg imagemagick dnsutils findutils openjdk-17 rust golang sqlite nano vim tar rsync file tree bash shellcheck tmux",
+                "DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -y -o Acquire::Retries=3 install git gh curl wget python3 python3-pip python3-venv nodejs npm clang make cmake pkg-config openssh-client zip unzip jq ripgrep ffmpeg imagemagick dnsutils findutils openjdk-17-jdk rustc cargo golang-go sqlite3 nano vim tar rsync file tree bash shellcheck tmux")),
+            step("Ubuntu installieren oder bestehende Installation prüfen", env(
+                "if proot-distro login ubuntu -- /bin/true >/dev/null 2>&1; then printf '%s\\n' 'Ubuntu bereits vorhanden'; else proot-distro install ubuntu && proot-distro login ubuntu -- /bin/true; fi",
+                "printf '%s\\n' 'Linux-Sitzung aktiv: Ubuntu-Installation nur in nativer Termux-Sitzung möglich'")),
+            step("curl bei Bedarf reparieren", env(
+                "curl --version || (DEBIAN_FRONTEND=noninteractive apt install -y --reinstall curl libcurl && curl --version)",
+                "curl --version || (DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y --reinstall curl && curl --version)")),
+            step("Werkzeuge und Paketverwaltung verifizieren",
+                "missing=0; for tool in git gh curl wget python3 node npm clang make cmake pkg-config ssh zip unzip jq rg ffmpeg convert dig find java javac rustc cargo go sqlite3 nano vim tar rsync file tree bash shellcheck tmux; do if command -v \"\$tool\" >/dev/null 2>&1; then printf '%s: OK\\n' \"\$tool\"; else printf '%s: FEHLT\\n' \"\$tool\" >&2; missing=1; fi; done; test \"\$missing\" = 0 && python3 -m pip --version && node --version && java -version && apt-get check && audit=\"$(dpkg --audit)\" && if [ -n \"\$audit\" ]; then printf '%s\\n' \"\$audit\" >&2; false; else true; fi")
+        ), true
+    )
+
     val tools = listOf(
+        allToolPacks,
         DotTool("system", "Systemdiagnose", "Prüfe das System", listOf(
             step("Umgebung erkennen", "uname -a; id; if [ -r /etc/os-release ]; then cat /etc/os-release; else printf '%s\\n' 'Termux / Android'; fi"),
             step("Speicher prüfen", "df -h"),
@@ -28,7 +53,7 @@ object DotToolCatalog {
         DotTool("curl_repair", "curl reparieren", "Repariere curl", listOf(refresh, upgrade,
             step("curl und Bibliotheken reparieren", env("apt install -y --reinstall curl libcurl", "/usr/bin/apt-get install -y --reinstall curl")),
             step("curl prüfen", "curl --version")), true),
-        install("dev", "Entwickler-Toolkit", "Installiere alle Werkzeuge", "git gh curl wget python nodejs clang make cmake pkg-config openssh zip unzip jq ripgrep proot-distro", "git gh curl wget python3 python3-pip nodejs npm clang make cmake pkg-config openssh-client zip unzip jq ripgrep", "git --version && curl --version && node --version && command -v gh && command -v make"),
+        install("dev", "Entwickler-Toolkit", "Installiere Entwickler-Toolkit", "git gh curl wget python nodejs clang make cmake pkg-config openssh zip unzip jq ripgrep proot-distro", "git gh curl wget python3 python3-pip nodejs npm clang make cmake pkg-config openssh-client zip unzip jq ripgrep", "git --version && curl --version && node --version && command -v gh && command -v make"),
         install("python", "Python-Entwicklung", "Installiere Python", "python python-pip", "python3 python3-pip python3-venv", "python3 --version && python3 -m pip --version"),
         install("node", "Node.js-Entwicklung", "Installiere Node.js", "nodejs", "nodejs npm", "node --version && npm --version"),
         install("git", "Git und GitHub CLI", "Installiere GitHub CLI", "git gh", "git gh", "git --version && gh --version"),
@@ -81,7 +106,7 @@ object DotToolCatalog {
             val text = DotNaturalChat.normalize(part).lowercase(Locale.ROOT).trimEnd('.', '!', '?')
             val exact = tools.firstOrNull { it.request.lowercase(Locale.ROOT) == text }
             val alias = when (text) {
-                "installiere alles an werkzeugen", "installiere alle benötigten tools", "installiere alles nötige", "installiere tools", "richte die entwicklungsumgebung ein", "installiere entwicklungsumgebung", "installiere die werkzeuge" -> "dev"
+                "installiere alles an werkzeugen", "installiere alle benötigten tools", "installiere alles nötige", "installiere tools", "richte die entwicklungsumgebung ein", "installiere entwicklungsumgebung", "installiere die werkzeuge", "installiere autonom alle packs tools werkzeuge features", "installiere alle packs", "installiere alle werkzeuggruppen", "installiere alle tools", "installiere alles" -> "all_packs"
                 "systemdiagnose", "analysiere mein system", "prüfe termux", "prüfe die umgebung" -> "system"
                 "aktualisiere alle pakete", "update pakete" -> "update"
                 "repariere den curl fehler", "repariere den curl-fehler" -> "curl_repair"
