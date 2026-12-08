@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise real Android navigation and tool-to-chat handoff."""
+"""Exercise real Android navigation, shell exit gates and GitHub chat routing."""
 import re
 import subprocess
 import time
@@ -12,11 +12,15 @@ def snapshot():
     adb("shell", "uiautomator", "dump", "/sdcard/quantum-window.xml")
     return ET.fromstring(adb("shell", "cat", "/sdcard/quantum-window.xml"))
 
-def find(predicate):
-    for _ in range(8):
-        for node in snapshot().iter("node"):
-            if predicate(node.attrib):
-                return node.attrib
+def find(predicate, timeout=45):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            for node in snapshot().iter("node"):
+                if predicate(node.attrib):
+                    return node.attrib
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
+            pass
         time.sleep(2)
     raise AssertionError("Expected UI element missing")
 
@@ -29,18 +33,53 @@ def tap(predicate):
 def text(value):
     return lambda a: a.get("text") == value
 
+def contains(value):
+    return lambda a: value in a.get("text", "")
+
 def rid(value):
     return lambda a: a.get("resource-id") == "com.termux:id/" + value
+
+def type_command(command):
+    tap(text("Auftrag eingeben …"))
+    adb("shell", "input", "text", command.replace(" ", "%s"))
+    find(text(command))
+    tap(text("Senden"))
+
+workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
 find(text("QUANTUM NEXUS"))
 tap(rid("orbit_chat"))
 find(text("Auftrag eingeben …"))
 tap(lambda a: a.get("text", "").endswith("Tools"))
 find(text("Werkzeuge"))
-tap(text("Dateien anzeigen"))
+tap(lambda a: a.get("text", "").startswith("Dateien anzeigen"))
 find(text("Zeige Dateien"))
+# Real two-step command. The first input is populated by the tool button.
+tap(text("Zeige Dateien"))
+adb("shell", "input", "keyevent", "123")
+adb("shell", "input", "text", "%sund%sdanach%spwd")
+find(text("Zeige Dateien und danach pwd"))
+tap(text("Senden"))
+find(contains("2/2 bestätigt"), timeout=90)
+find(lambda a: "[OK 1/2]" in a.get("text", "") and "[OK 2/2]" in a.get("text", "") and "[OUT]" in a.get("text", ""))
+tap(workflow)
+find(lambda a: a.get("text", "").startswith("▸ Live-Workflow"))
+tap(workflow)
+find(contains("[OK 2/2]"))
+
+# The next command must never run after a real nonzero exit.
+type_command("Zeige Dateien und danach false und danach pwd")
+find(contains("Fehler · 2/3"), timeout=90)
+failed = find(lambda a: "[ERR]" in a.get("text", "") and "[STEP 2/3]" in a.get("text", ""))
+assert "[STEP 3/3]" not in failed["text"]
+assert "Exit-Code 1" in failed["text"]
+
+# Public read-only live GitHub API operation from the same chat.
+type_command("Lade Repository octocat/Hello-World")
+find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
+
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))
 tap(rid("orbit_sessions"))
 find(text("SITZUNGEN"))
-print("Quantum Nexus navigation and tool handoff passed")
+print("Quantum Nexus real shell, failure gate, collapsible workflow, GitHub load and navigation passed")
