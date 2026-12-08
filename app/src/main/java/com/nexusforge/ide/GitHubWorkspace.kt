@@ -179,6 +179,22 @@ object GitHubWorkspace {
             ";; *) printf '%s\\n' 'Nur DOT-Arbeitsbranches dürfen veröffentlicht werden.' >&2; false ;; esac"
     }
 
+    fun patchCommand(p: GitHubProject, review: SourceReview, patch: String, apply: Boolean): String {
+        require(p.fullName == review.project && review.commit.matches(Regex("[0-9a-f]{40}"))) { "Patch gehört nicht zum gewählten Projekt." }
+        val checked = PatchGuard.validate(review, patch)
+        val encoded = android.util.Base64.encodeToString(checked.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        require(encoded.length <= 8000) { "Patch zu groß für Terminalübergabe." }
+        val dest = destination(p.fullName)
+        val base = shellQuote(p.defaultBranch)
+        val pipe = "printf '%s' '$encoded' | base64 -d | git -C \"$dest\" apply"
+        val check = "$pipe --check --index --whitespace=error -"
+        val operation = if (apply) "$check && $pipe --whitespace=error -" else check
+        return "shell: " + branchGuard(dest) +
+            "[ \"\$branch\" != $base ] && head=\$(git -C \"$dest\" rev-parse HEAD) && [ \"\$head\" = '${review.commit}' ] && " +
+            "changes=\$(git -C \"$dest\" status --porcelain) && [ -z \"\$changes\" ] && " + operation +
+            "; ;; *) printf '%s\\n' 'Nur auf einem DOT-Arbeitsbranch zulässig.' >&2; false ;; esac"
+    }
+
     // Read a bounded set of real source files, pinned to the same immutable commit.
     fun sourceReview(p: GitHubProject, token: String): SourceReview {
         val root = "/repos/" + (normalize(p.fullName) ?: error("Ungültiges Repository"))
@@ -199,7 +215,7 @@ object GitHubWorkspace {
             val text = String(android.util.Base64.decode(blob.getString("content"), android.util.Base64.DEFAULT), Charsets.UTF_8)
             if (text.indexOf('\u0000') >= 0) continue
             val clean = SecretRedactor.redact(text).take(minOf(6000, remaining))
-            files.add(ReviewFile(item.getString("path"), clean, clean.length < text.length))
+            files.add(ReviewFile(item.getString("path"), clean, clean != text))
             remaining -= clean.length
         }
         check(files.isNotEmpty()) { "Keine geeigneten Quelltextdateien im begrenzten Review gefunden." }
