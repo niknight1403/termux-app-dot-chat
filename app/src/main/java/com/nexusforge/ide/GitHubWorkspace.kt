@@ -1,0 +1,139 @@
+package com.nexusforge.ide
+
+import org.json.JSONObject
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.io.ByteArrayOutputStream
+
+data class GitHubProject(val fullName: String, val privateRepo: Boolean, val defaultBranch: String, val language: String, val updatedAt: String, val description: String)
+
+object GitHubWorkspace {
+    fun normalize(input: String): String? {
+        val value = input.trim().removePrefix("https://github.com/").trimEnd('/').removeSuffix(".git")
+        return value.takeIf {
+            it.matches(Regex("[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}")) &&
+                it.substringAfter('/') !in setOf(".", "..")
+        }
+    }
+
+    private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    private fun get(path: String, token: String): String {
+        val connection = URL("https://api.github.com" + path).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 15000
+        connection.readTimeout = 25000
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        connection.setRequestProperty("User-Agent", "Quantum-Nexus-Android")
+        if (token.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer " + token)
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) throw IllegalStateException(when(status) {
+                401 -> "GitHub-Anmeldung fehlgeschlagen (401)."
+                403, 429 -> "GitHub-Zugriff oder API-Limit (HTTP $status)."
+                404 -> "Repository oder Ressource nicht gefunden; bei privaten Projekten Berechtigungen prüfen."
+                else -> "GitHub HTTP $status"
+            })
+            return connection.inputStream.use { stream ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= 8 * 1024 * 1024) { "GitHub-Antwort zu groß." }
+                    output.write(buffer, 0, count)
+                }
+                output.toString("UTF-8")
+            }
+        } finally { connection.disconnect() }
+    }
+
+    private fun project(json: JSONObject): GitHubProject {
+        val name = normalize(json.getString("full_name")) ?: error("Ungültiger Repository-Name")
+        return GitHubProject(name, json.optBoolean("private"), json.optString("default_branch", "main"), json.optString("language", "Unbekannt"), json.optString("updated_at"), json.optString("description", ""))
+    }
+
+    fun list(token: String): List<GitHubProject> {
+        require(token.isNotBlank()) { "Für die eigene Projektliste wird ein GitHub-Token benötigt." }
+        val result = mutableListOf<GitHubProject>()
+        for (page in 1..5) {
+            val array = JSONArray(get("/user/repos?per_page=100&sort=updated&direction=desc&affiliation=owner,collaborator,organization_member&page=$page", token))
+            for (i in 0 until array.length()) result.add(project(array.getJSONObject(i)))
+            if (array.length() < 100) break
+        }
+        return result.distinctBy { it.fullName }
+    }
+
+    fun load(name: String, token: String): GitHubProject {
+        val valid = normalize(name) ?: error("Repository als owner/name oder GitHub-URL eingeben.")
+        return project(JSONObject(get("/repos/$valid", token)))
+    }
+
+    fun analyze(p: GitHubProject, token: String): String {
+        val root = "/repos/" + p.fullName
+        val commit = JSONObject(get(root + "/commits/" + encode(p.defaultBranch), token))
+        val commitSha = commit.getString("sha")
+        val treeSha = commit.getJSONObject("commit").getJSONObject("tree").getString("sha")
+        val tree = JSONObject(get(root + "/git/trees/" + treeSha + "?recursive=1", token))
+        val items = tree.getJSONArray("tree")
+        val paths = (0 until items.length()).map { items.getJSONObject(it) }.filter { it.optString("type") == "blob" }.map { it.getString("path") }
+        val report = mutableListOf(
+            p.fullName, "Branch: " + p.defaultBranch, "HEAD: " + commitSha.take(12),
+            "Sprache: " + p.language, "Dateien im Ergebnis: " + paths.size,
+            "Letzte Repository-Aktualisierung: " + p.updatedAt,
+            if (tree.optBoolean("truncated")) "Achtung: Dateibaum unvollständig." else "Dateibaum vollständig laut GitHub."
+        )
+        report.add("\nProjektstruktur")
+        report.add(paths.take(45).joinToString("\n").ifBlank { "Keine Dateien gefunden." })
+        report.add("\nRegelbasierte Optimierungsvorschläge (keine KI-Codeprüfung)")
+        report.addAll(suggestions(paths, tree.optBoolean("truncated")))
+        return report.joinToString("\n")
+    }
+
+    fun suggestions(paths: List<String>, truncated: Boolean = false): List<String> {
+        val result = mutableListOf<String>()
+        val lower = paths.map { it.lowercase(java.util.Locale.ROOT) }
+        fun has(vararg names: String) = lower.any { p -> names.any { p == it || p.endsWith("/" + it) } }
+        if (truncated) result.add("• Dateibaum vervollständigen, bevor fehlende Dateien bewertet werden.")
+        else {
+            if (!lower.any { it.startsWith("readme") }) result.add("• README mit Installation, Start und Tests ergänzen.")
+            if (!lower.any { it.startsWith(".github/workflows/") }) result.add("• CI für Build, Tests und Sicherheitsprüfung einrichten.")
+            if (!lower.any { it.contains("/test/") || it.contains("/tests/") || it.startsWith("tests/") || it.startsWith("test/") || it.endsWith(".test.ts") || it.endsWith("_test.py") }) result.add("• Automatisierte Tests ergänzen; Teststruktur nicht erkannt.")
+            if (!has(".gitignore")) result.add("• .gitignore für lokale Daten und Zugangsdaten prüfen.")
+            if (has("package.json") && !has("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")) result.add("• Node-Abhängigkeiten mit Lockfile reproduzierbar machen.")
+        }
+        if (has("package.json")) result.add("• Node-Projekt erkannt: npm audit und vorhandene Tests in isolierter Umgebung prüfen.")
+        if (has("pyproject.toml", "requirements.txt")) result.add("• Python-Projekt erkannt: Abhängigkeiten und vorhandene Tests überprüfen.")
+        if (has("build.gradle", "build.gradle.kts")) result.add("• Gradle-Projekt erkannt: Wrapper, Lint, Unit-Tests und Build prüfen.")
+        if (result.isEmpty()) result.add("• Keine offensichtliche strukturelle Lücke erkannt; Code- und Laufzeittests bleiben erforderlich.")
+        return result
+    }
+
+    private fun destination(name: String): String = "\$HOME/dot-projects/" + (normalize(name) ?: error("Ungültiger Repository-Name"))
+
+    fun cloneCommand(p: GitHubProject): String {
+        val name = normalize(p.fullName) ?: error("Ungültiger Repository-Name")
+        val dest = destination(name)
+        val clone = if (p.privateRepo)
+            "command -v gh >/dev/null && gh auth status && gh repo clone '$name' \"$dest\""
+        else "git clone 'https://github.com/$name.git' \"$dest\""
+        return "shell: mkdir -p \"\$HOME/dot-projects/" + name.substringBefore('/') + "\" && " + clone
+    }
+    fun statusCommand(name: String): String {
+        val dest = destination(name)
+        return "shell: git -C \"$dest\" status --short --branch && git -C \"$dest\" log -5 --oneline"
+    }
+    fun fetchCommand(name: String): String {
+        val dest = destination(name)
+        return "shell: git -C \"$dest\" fetch --prune && git -C \"$dest\" status --short --branch"
+    }
+    fun updateCommand(name: String): String {
+        val dest = destination(name)
+        return "shell: if [ -z \"\$(git -C \"$dest\" status --porcelain)\" ]; then git -C \"$dest\" pull --ff-only; else printf '%s\\n' 'Lokale Änderungen vorhanden; Update abgebrochen.' >&2; false; fi"
+    }
+}
