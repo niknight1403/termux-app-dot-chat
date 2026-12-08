@@ -40,6 +40,19 @@ object CodeReviewClient {
         return PatchGuard.validate(review, response)
     }
 
+    fun planTools(task: String, gateway: String, model: String, apiKey: String): List<String> {
+        require(task.isNotBlank() && task.length <= 1000)
+        val catalog = DotToolCatalog.tools.joinToString("\n") { it.id + ": " + it.title + if (it.writes) " (changes system)" else " (read only)" }
+        val text = request(gateway, model, apiKey,
+            "Select up to five distinct tool IDs from the catalog to fulfill the user request. Return only a JSON array of strings. " +
+                "Never return shell commands, never invent IDs, never add unrelated operations. If unsupported return [].\n" + catalog,
+            SecretRedactor.redact(task), 300)
+        val array = JSONArray(text)
+        val ids = (0 until array.length()).map { array.getString(it) }
+        DotToolCatalog.byIds(ids)
+        return ids
+    }
+
     private fun request(gateway: String, model: String, apiKey: String, system: String, user: String, maxTokens: Int): String {
         require(model.isNotBlank() && model.length <= 160) { "Modellnamen eingeben." }
         val url = URL(endpoint(gateway))
