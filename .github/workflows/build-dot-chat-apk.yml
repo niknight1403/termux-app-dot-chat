@@ -72,7 +72,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: DOT Befehlsübersetzung testen
-        run: ./gradlew :app:testDebugUnitTest --tests com.nexusforge.ide.DotCommandPlannerTest --stacktrace --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --tests com.nexusforge.ide.DotCommandPlannerTest --tests com.nexusforge.ide.GitHubWorkspaceTest --stacktrace --no-daemon
 
       - name: Debug-APK bauen
         if: ${{ inputs.build_type != 'release' }}
