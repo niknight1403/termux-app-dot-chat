@@ -17,22 +17,32 @@ data class AgentLoopState(
 )
 
 object DotCommandPlanner {
-    private val shellCommands = setOf("ls", "pwd", "cd", "echo", "cat", "git", "pkg", "apt", "apt-get", "python", "python3", "pip", "pip3", "node", "npm", "npx", "proot-distro", "uname", "df", "du", "whoami", "which", "command", "mkdir", "touch", "cp", "mv", "find", "grep", "curl", "wget", "bash", "sh", "make", "clang", "cmake", "java", "javac", "ssh", "tar", "unzip", "zip", "chmod", "sed", "awk", "head", "tail", "date", "id", "true", "false", "sleep", "printf")
+    private val shellCommands = setOf("ls", "pwd", "cd", "echo", "cat", "git", "pkg", "apt", "apt-get", "python", "python3", "pip", "pip3", "node", "npm", "npx", "proot-distro", "uname", "df", "du", "whoami", "which", "command", "mkdir", "touch", "cp", "mv", "find", "grep", "curl", "wget", "bash", "sh", "make", "clang", "cmake", "java", "javac", "ssh", "tar", "unzip", "zip", "chmod", "sed", "awk", "head", "tail", "date", "id", "true", "false", "sleep", "printf", "exit")
+    // Resolve the environment in the receiving shell, not from stale terminal prompts.
+    private fun inEnvironment(termux: String, linux: String): String =
+        "if [ -x /usr/bin/apt-get ] && [ -r /etc/os-release ]; then $linux; " +
+            "elif [ -x /data/data/com.termux/files/usr/bin/apt ] && [ \"$(id -u)\" != 0 ]; then $termux; " +
+            "else printf '%s\\n' 'Unbekannte Umgebung: keine Paketinstallation ausgeführt.' >&2; false; fi"
+
+    fun isInteractive(command: String): Boolean =
+        command.matches(Regex("proot-distro\\s+login\\s+[A-Za-z0-9_-]+")) ||
+            command in setOf("bash", "sh", "python", "python3", "node")
     fun plan(input: String): String? {
         val raw = input.trim()
         if (raw.isEmpty() || raw.any { it == '\n' || it == '\r' || it.isISOControl() }) return null
         val lower = raw.lowercase(Locale.ROOT)
         if (lower.startsWith("shell:")) return raw.substringAfter(':').trim().takeIf { it.isNotEmpty() }
         if (lower.matches(Regex("installiere (alle |alles an |die |meine )?(werkzeuge[n]?|tools|entwicklungsumgebung)[.!]?"))) {
-            return "pkg update -y && pkg install -y git curl wget python nodejs clang make cmake pkg-config openssh zip unzip proot-distro"
+            return inEnvironment("apt update && apt full-upgrade -y && pkg install -y git curl wget python nodejs clang make cmake pkg-config openssh zip unzip proot-distro", "/usr/bin/apt-get update && /usr/bin/apt-get install -y git curl wget python3 python3-pip nodejs npm clang make cmake pkg-config openssh-client zip unzip")
         }
         if (lower.matches(Regex("(installiere|richte ein) ubuntu[.!]?"))) {
-            return "pkg install -y proot-distro && proot-distro install ubuntu"
+            return inEnvironment("apt update && apt full-upgrade -y && pkg install -y proot-distro && proot-distro install ubuntu", "printf '%s\\n' 'Ubuntu ist bereits aktiv. Installation von Termux aus starten.' >&2; false")
         }
         if (lower.matches(Regex("(starte|öffne|oeffne|login) ubuntu[.!]?"))) {
             return "proot-distro login ubuntu"
         }
-        if (lower.matches(Regex("(aktualisiere|update) (alle )?(pakete|termux)[.!]?"))) return "pkg update -y && pkg upgrade -y"
+        if (lower.matches(Regex("(aktualisiere|update) (alle )?pakete[.!]?"))) return inEnvironment("apt update && apt full-upgrade -y", "/usr/bin/apt-get update && /usr/bin/apt-get upgrade -y")
+        if (lower.matches(Regex("(aktualisiere|update) termux[.!]?"))) return inEnvironment("apt update && apt full-upgrade -y", "printf '%s\\n' 'Bitte zuerst Ubuntu mit exit verlassen.' >&2; false")
         if (lower.matches(Regex("zeige (mir )?(die )?(dateien|ordner)[.!]?"))) return "ls -la"
         if (lower.matches(Regex("zeige (mir )?(den )?(aktuellen )?(ordner|pfad)[.!]?"))) return "pwd"
         return raw.takeIf { it.substringBefore(' ').substringBefore('\t') in shellCommands }
@@ -59,6 +69,19 @@ class AutonomousAgentLoop(
         val session = sessionBridge.currentSession()
         if (session == null || !session.isRunning) {
             fail("Keine aktive Terminal-Sitzung.", onLog)
+            return
+        }
+        if (DotCommandPlanner.isInteractive(command) || command == "exit") {
+            val payload = if (command.startsWith("proot-distro login "))
+                "if [ -x /usr/bin/apt-get ] && [ -r /etc/os-release ]; then printf '%s\\n' 'Linux-Sitzung bereits aktiv.'; else " + command + "; fi"
+                else command
+            try {
+                session.write(payload + "\n")
+                _state.value = AgentLoopState(LoopPhase.IDLE, 0, 1, "Interaktive Shell: Übergabe ohne Erfolgsbestätigung")
+                onLog("[SHELL] Interaktive Sitzung: Eingabe gesendet. Im Shell-Tab fortfahren; kein Erfolg bestätigt.")
+            } catch (e: Exception) {
+                fail("Terminalfehler: " + redactor.redact(e.message.orEmpty()), onLog)
+            }
             return
         }
         _state.value = AgentLoopState(LoopPhase.RUNNING, 1, 1, "Befehl läuft")
