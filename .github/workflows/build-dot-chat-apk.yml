@@ -71,6 +71,9 @@ jobs:
       - name: Gradle-Permissions setzen
         run: chmod +x ./gradlew
 
+      - name: DOT Befehlsübersetzung testen
+        run: ./gradlew :app:testDebugUnitTest --tests com.nexusforge.ide.DotCommandPlannerTest --stacktrace --no-daemon
+
       - name: Debug-APK bauen
         if: ${{ inputs.build_type != 'release' }}
         run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
