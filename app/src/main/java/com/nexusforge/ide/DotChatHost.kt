@@ -359,19 +359,54 @@ object DotChatHost {
                 }
             }
         }
+        add(toolsPage, label("Werkzeuge", 24f, white, true))
+        val toolSearch = EditText(activity).apply {
+            hint = "Werkzeuge suchen"
+            setSingleLine()
+            setTextColor(white)
+            setHintTextColor(muted)
+            background = surface()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        add(toolsPage, toolSearch, 48)
+        val toolCount = label("", 12f, muted)
+        add(toolsPage, toolCount)
         val toolScroll = ScrollView(activity)
         val toolContent = column().apply { setPadding(0, 0, 0, 0) }
         toolScroll.addView(toolContent)
         add(toolsPage, toolScroll, 0, 1f)
-        add(toolContent, label("Werkzeuge", 24f, white, true))
-        add(toolContent, label("Auftrag auswählen und im DOT Chat bestätigen.", 13f, muted))
-        for (tool in DotToolCatalog.tools) {
-            add(toolContent, action(tool.title + " · " + tool.steps.size + " Schritte") { prepare(tool.request) }, 52)
+        fun renderTools(query: String) {
+            toolContent.removeAllViews()
+            val filter = query.trim().lowercase(java.util.Locale.ROOT)
+            val matching = DotToolCatalog.tools.filter {
+                (it.title + " " + it.request + " " + it.id).lowercase(java.util.Locale.ROOT).contains(filter)
+            }
+            toolCount.text = matching.size.toString() + " von " + DotToolCatalog.tools.size + " Werkzeuggruppen"
+            for (tool in matching) {
+                add(toolContent, action(tool.title + " · " + tool.steps.size + " Schritte") {
+                    (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(toolSearch.windowToken, 0)
+                    toolSearch.clearFocus()
+                    prepare(tool.request)
+                }, 52)
+            }
+            if (filter.isEmpty()) {
+                add(toolContent, action("Ubuntu öffnen") { prepare("Starte Ubuntu") }, 52)
+                add(toolContent, action("Ubuntu verlassen") { prepare("exit") }, 52)
+                add(toolContent, action("Arbeitsordner anzeigen") { prepare("pwd") }, 52)
+                add(toolContent, action("GitHub Workspace öffnen") { show(projectsPage, projects) }, 52)
+            } else if (matching.isEmpty()) {
+                add(toolContent, label("Keine passenden Werkzeuge. Andere Suche eingeben.", 14f, muted))
+            }
+            toolScroll.scrollTo(0, 0)
         }
-        add(toolContent, action("Ubuntu öffnen") { prepare("Starte Ubuntu") }, 52)
-        add(toolContent, action("Ubuntu verlassen") { prepare("exit") }, 52)
-        add(toolContent, action("Arbeitsordner anzeigen") { prepare("pwd") }, 52)
-        add(toolContent, action("GitHub Workspace öffnen") { show(projectsPage, projects) }, 52)
+        toolSearch.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderTools(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        renderTools("")
         // Credentials stay in the current screen instance, not in shell history or preferences.
         val projectScroll = ScrollView(activity)
         val projectContent = column().apply { setPadding(0, 0, 0, 0) }
