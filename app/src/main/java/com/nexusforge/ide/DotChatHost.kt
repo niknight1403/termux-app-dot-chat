@@ -439,10 +439,28 @@ object DotChatHost {
         projectAction("Lokalen Git-Status prüfen") { GitHubWorkspace.statusCommand(it.fullName) }
         projectAction("Nach Updates suchen (git fetch)") { GitHubWorkspace.fetchCommand(it.fullName) }
         projectAction("Lokales Update (nur Fast-forward)") { GitHubWorkspace.updateCommand(it.fullName) }
+        add(projectContent, label("DEVELOPMENT CENTER", 12f, cyan, true))
+        add(projectContent, label("Änderungen in der Shell bearbeiten und gezielt mit git add <Datei> vormerken. Prüfe Diff und Tests, bevor du commitest. Jeder Button bereitet einen Auftrag im DOT Chat vor; nichts wird automatisch veröffentlicht.", 12f, muted))
+        add(projectContent, action("GitHub CLI installieren") {
+            prepare("Installiere GitHub CLI")
+        }, 52)
+        add(projectContent, action("GitHub CLI anmelden (Shell)") {
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("GitHub CLI")
+                .setMessage("In der Shell gh auth login ausführen. Für HTTPS-Push anschließend gh auth setup-git verwenden. Zugangsdaten nicht in den DOT Chat eingeben.")
+                .setPositiveButton("Shell öffnen") { _, _ -> showShell() }
+                .setNegativeButton("Abbrechen", null).show()
+        }, 52)
+        projectAction("DOT-Arbeitsbranch erstellen") { GitHubWorkspace.branchCommand(it) }
+        projectAction("Diff & Whitespace prüfen") { GitHubWorkspace.diffCommand(it.fullName) }
+        projectAction("Vollständigen Diff anzeigen") { GitHubWorkspace.fullDiffCommand(it.fullName) }
+        projectAction("Vorgemerkte Änderungen committen") { GitHubWorkspace.commitCommand(it.fullName) }
+        projectAction("Arbeitsbranch pushen & Entwurfs-PR") { GitHubWorkspace.draftPullRequestCommand(it) }
         add(projectContent, action("GitHub-Token & Projektliste leeren") {
             if (busy) { projectStatus.text = "Bitte laufende Anfrage beenden lassen."; return@action }
             tokenField.text.clear()
             modelKeyField.text.clear()
+            sourceReview = null
             selected = null
             report.text = ""
             resultList.removeAllViews()
