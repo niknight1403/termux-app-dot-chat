@@ -245,7 +245,7 @@ object DotChatHost {
         val chatCore = QuantumCore(activity)
         add(chatPage, chatHeading)
         add(chatPage, chatCore, 105)
-        val chatStatus = label("Lokale Befehlsübersetzung · kein LLM verbunden", 12f, muted)
+        val chatStatus = label("Natürlichsprachige Befehle · lokal bereit", 12f, muted)
         add(chatPage, chatStatus)
         val agentSettings = action("Agent-Einstellungen") {}
         add(chatPage, agentSettings, 42)
@@ -825,7 +825,7 @@ object DotChatHost {
                 if (toolsForPlan.any { it.writes }) {
                     android.app.AlertDialog.Builder(activity)
                         .setTitle("KI-Plan mit Systemänderungen")
-                        .setMessage(titles + "\n\nDiese Werkzeuge installieren oder aktualisieren Pakete.")
+                        .setMessage(titles + "\n\nDiese Werkzeuge können Dateien ändern, Build- oder Testskripte ausführen oder Pakete installieren.")
                         .setNegativeButton("Abbrechen") { _, _ ->
                             externalWorkflowStatus = "Nicht freigegeben"
                             workflowEntries.addLast("[STOP] KI-Plan nicht ausgeführt.")
