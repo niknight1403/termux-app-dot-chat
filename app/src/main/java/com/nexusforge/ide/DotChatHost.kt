@@ -323,6 +323,7 @@ object DotChatHost {
         val report = label("", 13f, white).apply { setTextIsSelectable(true) }
         val resultList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         var selected: GitHubProject? = null
+        var sourceReview: SourceReview? = null
         var busy = false
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
         fun <T> request(task: () -> T, done: (T) -> Unit) {
@@ -349,6 +350,7 @@ object DotChatHost {
         }
         fun displayProject(p: GitHubProject) {
             selected = p
+            sourceReview = null
             repoField.setText(p.fullName)
             report.text = p.fullName + "\n" + (if (p.privateRepo) "Privat" else "Öffentlich") + " · " + p.defaultBranch + "\n" + p.language + "\n" + p.description
         }
@@ -364,6 +366,7 @@ object DotChatHost {
             val name = repoField.text.toString()
             val token = tokenField.text.toString().trim()
             selected = null
+            sourceReview = null
             report.text = ""
             request({ GitHubWorkspace.load(name, token) }) { displayProject(it) }
         }, 52)
@@ -372,6 +375,54 @@ object DotChatHost {
             val token = tokenField.text.toString().trim()
             if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
             else request({ GitHubWorkspace.analyze(p, token) }) { report.text = SecretRedactor.redact(it) }
+        }, 52)
+        add(projectContent, label("CODE REVIEW · KI OPTIONAL", 12f, cyan, true))
+        add(projectContent, label("Bis zu 8 ausgewählte Dateien, maximal 28.000 Zeichen. Vorschau prüfen; automatische Redaktion erkennt nicht alle Geheimnisse.", 12f, muted))
+        add(projectContent, action("Quelltext-Stichprobe laden") {
+            val p = selected
+            val token = tokenField.text.toString().trim()
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else {
+                sourceReview = null
+                request({ GitHubWorkspace.sourceReview(p, token) }) {
+                    if (selected == p) {
+                        sourceReview = it
+                        report.text = it.preview()
+                        projectStatus.text = "Stichprobe geladen; keine Daten an KI gesendet."
+                    }
+                }
+            }
+        }, 52)
+        val gatewayField = field("HTTPS-Modell-Gateway, z. B. https://…/v1")
+        val modelField = field("Modellname (frei konfigurierbar)")
+        val modelKeyField = field("Modell-API-Key (nur Sitzung)", true)
+        add(projectContent, gatewayField, 52)
+        add(projectContent, modelField, 52)
+        add(projectContent, modelKeyField, 52)
+        add(projectContent, action("Stichprobe mit KI analysieren") {
+            val review = sourceReview
+            val gateway = gatewayField.text.toString().trim()
+            val model = modelField.text.toString().trim()
+            val key = modelKeyField.text.toString().trim()
+            if (review == null || busy) projectStatus.text = "Zuerst eine Quelltext-Stichprobe laden."
+            else {
+                val endpoint = try { CodeReviewClient.endpoint(gateway) } catch (e: Exception) {
+                    projectStatus.text = "Gültiges HTTPS-Gateway erforderlich."
+                    return@action
+                }
+                if (model.isBlank()) { projectStatus.text = "Modellnamen eingeben."; return@action }
+                android.app.AlertDialog.Builder(activity)
+                    .setTitle("Quelltext an Modell senden?")
+                    .setMessage("Projekt: " + review.project + "\nDateien: " + review.files.size +
+                        "\nZiel: " + endpoint + "\nModell: " + model +
+                        "\n\nDer Server erhält die zuvor angezeigte Stichprobe, möglicherweise private Inhalte. Geheimnisfilter sind nicht vollständig. Kosten und Datenschutz hängen vom gewählten Anbieter ab. GitHub-Token werden nicht mitgesendet.")
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Einmalig senden") { _, _ ->
+                        request({ CodeReviewClient.analyze(review, gateway, model, key) }) {
+                            if (sourceReview == review) report.text = "KI-Vorschläge · " + review.commit.take(12) + "\nKeine Änderungen ausgeführt.\n\n" + it
+                        }
+                    }.show()
+            }
         }, 52)
         add(projectContent, projectStatus)
         add(projectContent, report)
@@ -391,6 +442,7 @@ object DotChatHost {
         add(projectContent, action("GitHub-Token & Projektliste leeren") {
             if (busy) { projectStatus.text = "Bitte laufende Anfrage beenden lassen."; return@action }
             tokenField.text.clear()
+            modelKeyField.text.clear()
             selected = null
             report.text = ""
             resultList.removeAllViews()
@@ -400,7 +452,7 @@ object DotChatHost {
         add(projectContent, resultList)
         container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {}
-            override fun onViewDetachedFromWindow(view: View) { loop.stop {}; tokenField.text.clear(); executor.shutdownNow() }
+            override fun onViewDetachedFromWindow(view: View) { loop.stop {}; tokenField.text.clear(); modelKeyField.text.clear(); executor.shutdownNow() }
         })
         // Keep the real terminal visible during first-run bootstrap.
         select(shell)
