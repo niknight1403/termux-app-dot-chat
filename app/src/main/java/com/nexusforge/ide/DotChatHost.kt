@@ -122,7 +122,9 @@ object DotChatHost {
         shell.text = "›_\nShell"
         chat.text = "◉\nDOT Chat"
         nav.addView(tools, LinearLayout.LayoutParams(0, dp(54), 1f))
-        val buttons = listOf(sessions, shell, chat, tools)
+        val projects = Button(activity).apply { text = "⌘\nGitHub" }
+        nav.addView(projects, LinearLayout.LayoutParams(0, dp(54), 1f))
+        val buttons = listOf(sessions, shell, chat, tools, projects)
         val sessionDrawer = activity.findViewById<LinearLayout>(R.id.left_drawer)
         sessionDrawer.setBackgroundColor(panel)
         sessionDrawer.setPadding(dp(8), dp(10), dp(8), dp(10))
@@ -164,14 +166,16 @@ object DotChatHost {
         val dashboard = column()
         val chatPage = column()
         val toolsPage = column()
+        val projectsPage = column()
         container.addView(dashboard, FrameLayout.LayoutParams(-1, -1))
         container.addView(chatPage, FrameLayout.LayoutParams(-1, -1))
         container.addView(toolsPage, FrameLayout.LayoutParams(-1, -1))
+        container.addView(projectsPage, FrameLayout.LayoutParams(-1, -1))
         var activePage: LinearLayout? = null
         fun show(page: LinearLayout, button: Button) {
             activePage = page
             drawer.closeDrawers()
-            for (p in listOf(dashboard, chatPage, toolsPage)) p.visibility = if (p == page) View.VISIBLE else View.GONE
+            for (p in listOf(dashboard, chatPage, toolsPage, projectsPage)) p.visibility = if (p == page) View.VISIBLE else View.GONE
             container.visibility = View.VISIBLE
             select(button)
         }
@@ -192,11 +196,12 @@ object DotChatHost {
         drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
             override fun onDrawerOpened(drawerView: View) { select(sessions) }
             override fun onDrawerClosed(drawerView: View) {
-                select(when (activePage) { toolsPage -> tools; chatPage, dashboard -> chat; else -> shell })
+                select(when (activePage) { toolsPage -> tools; projectsPage -> projects; chatPage, dashboard -> chat; else -> shell })
             }
         })
         chat.setOnClickListener { show(chatPage, chat) }
         tools.setOnClickListener { show(toolsPage, tools) }
+        projects.setOnClickListener { show(projectsPage, projects) }
 
         val homeScroll = ScrollView(activity)
         val homeContent = column()
@@ -211,6 +216,7 @@ object DotChatHost {
         add(homeContent, action("DOT Chat · Auftrag eingeben") { show(chatPage, chat) }, 54)
         add(homeContent, action("Sitzungen verwalten") { sessions.performClick() }, 54)
         add(homeContent, action("Werkzeuge & Linux") { show(toolsPage, tools) }, 54)
+        add(homeContent, action("GitHub Projekte") { show(projectsPage, projects) }, 54)
         home.setOnClickListener {
             status.text = if (bridge.currentSession()?.isRunning == true) "● Terminal-Sitzung aktiv" else "○ Keine aktive Terminal-Sitzung"
             show(dashboard, chat)
@@ -294,9 +300,106 @@ object DotChatHost {
             "Speicher prüfen" to "shell: df -h",
             "Installierte Pakete" to "shell: pkg list-installed"
         )) add(toolContent, action(name) { prepare(command) }, 52)
+        // Credentials stay in the current screen instance, not in shell history or preferences.
+        val projectScroll = ScrollView(activity)
+        val projectContent = column().apply { setPadding(0, 0, 0, 0) }
+        projectScroll.addView(projectContent)
+        add(projectsPage, projectScroll, 0, 1f)
+        add(projectContent, label("GitHub Workspace", 24f, white, true))
+        add(projectContent, label("Öffentliche Projekte direkt laden. Für private Projekte und deine Projektliste: GitHub-Token mit Lesezugriff auf Repository-Inhalte und Metadaten.", 13f, muted))
+        fun field(placeholder: String, password: Boolean = false) = EditText(activity).apply {
+            hint = placeholder
+            setSingleLine()
+            inputType = if (password) android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setTextColor(white); setHintTextColor(muted); background = surface()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            isSaveEnabled = false
+        }
+        val tokenField = field("GitHub-Token (nur Sitzung)", true)
+        val repoField = field("owner/repository oder GitHub-URL")
+        add(projectContent, tokenField, 52)
+        add(projectContent, repoField, 52)
+        val projectStatus = label("Bereit", 13f, cyan, true)
+        val report = label("", 13f, white).apply { setTextIsSelectable(true) }
+        val resultList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        var selected: GitHubProject? = null
+        var busy = false
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        fun <T> request(task: () -> T, done: (T) -> Unit) {
+            if (busy) return
+            busy = true
+            projectStatus.text = "GitHub-Anfrage läuft …"
+            executor.execute {
+                try {
+                    val result = task()
+                    activity.runOnUiThread {
+                        busy = false
+                        if (!activity.isDestroyed) {
+                            projectStatus.text = "GitHub-Anfrage abgeschlossen"
+                            done(result)
+                        }
+                    }
+                } catch (e: Exception) {
+                    activity.runOnUiThread {
+                        busy = false
+                        if (!activity.isDestroyed) projectStatus.text = "Fehler: " + SecretRedactor.redact(e.message ?: "Anfrage fehlgeschlagen")
+                    }
+                }
+            }
+        }
+        fun displayProject(p: GitHubProject) {
+            selected = p
+            repoField.setText(p.fullName)
+            report.text = p.fullName + "\n" + (if (p.privateRepo) "Privat" else "Öffentlich") + " · " + p.defaultBranch + "\n" + p.language + "\n" + p.description
+        }
+        add(projectContent, action("Meine GitHub-Projekte laden") {
+            val token = tokenField.text.toString().trim()
+            request({ GitHubWorkspace.list(token) }) { list ->
+                resultList.removeAllViews()
+                projectStatus.text = "${list.size} Projekte geladen (max. 500)"
+                for (p in list) add(resultList, action(p.fullName) { displayProject(p) }, 48)
+            }
+        }, 52)
+        add(projectContent, action("Repository öffnen") {
+            val name = repoField.text.toString()
+            val token = tokenField.text.toString().trim()
+            selected = null
+            report.text = ""
+            request({ GitHubWorkspace.load(name, token) }) { displayProject(it) }
+        }, 52)
+        add(projectContent, action("Projekt analysieren & Vorschläge") {
+            val p = selected
+            val token = tokenField.text.toString().trim()
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else request({ GitHubWorkspace.analyze(p, token) }) { report.text = SecretRedactor.redact(it) }
+        }, 52)
+        add(projectContent, projectStatus)
+        add(projectContent, report)
+        add(projectContent, label("LOKALER WORKSPACE", 12f, muted, true))
+        add(projectContent, label("Private Klone benötigen separat gh auth login in der Shell. Tokens werden nicht an die Shell übergeben. Befehle vor dem Senden prüfen.", 12f, muted))
+        fun projectAction(name: String, command: (GitHubProject) -> String) {
+            add(projectContent, action(name) {
+                val p = selected
+                if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+                else prepare(command(p))
+            }, 52)
+        }
+        projectAction("Projekt lokal klonen") { GitHubWorkspace.cloneCommand(it) }
+        projectAction("Lokalen Git-Status prüfen") { GitHubWorkspace.statusCommand(it.fullName) }
+        projectAction("Nach Updates suchen (git fetch)") { GitHubWorkspace.fetchCommand(it.fullName) }
+        projectAction("Lokales Update (nur Fast-forward)") { GitHubWorkspace.updateCommand(it.fullName) }
+        add(projectContent, action("GitHub-Token & Projektliste leeren") {
+            tokenField.text.clear()
+            selected = null
+            report.text = ""
+            resultList.removeAllViews()
+            projectStatus.text = "Sitzungsdaten geleert"
+        }, 52)
+        add(projectContent, label("DEINE REPOSITORIES", 12f, muted, true))
+        add(projectContent, resultList)
         container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {}
-            override fun onViewDetachedFromWindow(view: View) { loop.stop {} }
+            override fun onViewDetachedFromWindow(view: View) { loop.stop {}; tokenField.text.clear(); executor.shutdownNow() }
         })
         // Keep the real terminal visible during first-run bootstrap.
         select(shell)
