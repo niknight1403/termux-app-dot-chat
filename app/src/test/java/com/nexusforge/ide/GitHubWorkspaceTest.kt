@@ -87,4 +87,39 @@ class GitHubWorkspaceTest {
             assertTrue("Unexpected acceptance: $invalid", rejected)
         }
     }
+
+    @Test fun toolCatalogResolvesMultiStepRequests() {
+        val steps = DotToolCatalog.resolve("Zeige Dateien und danach pwd")!!
+        assertEquals(2, steps.size)
+        assertEquals("ls -la", steps[0].command)
+        assertEquals("pwd", steps[1].command)
+        val dev = DotToolCatalog.resolve("Installiere alle Werkzeuge")!!
+        assertEquals(4, dev.size)
+        assertTrue(dev.first().command.contains("apt update"))
+        assertTrue(dev.last().command.contains("git --version"))
+        assertTrue(DotToolCatalog.tools.size >= 24)
+        assertNull(DotToolCatalog.resolve("Zeige Dateien und danach exit"))
+        assertNull(DotToolCatalog.resolve("Zeige Dateien und danach unbekannter Auftrag"))
+    }
+
+    @Test fun modelPlansOnlyUseRegisteredTools() {
+        assertEquals(4, DotToolCatalog.byIds(listOf("files", "system")).size)
+        for (invalid in listOf(emptyList(), listOf("invented"), listOf("files", "files"), listOf("shell: pwd"))) {
+            var rejected = false
+            try { DotToolCatalog.byIds(invalid) } catch (_: Exception) { rejected = true }
+            assertTrue("Unexpected acceptance: $invalid", rejected)
+        }
+    }
+
+    @Test fun projectRequestsAreRecognizedInGerman() {
+        assertEquals(DotProjectIntent(ProjectOperation.OPEN, "NexusForge"),
+            DotProjectIntent.parse("Lade mein Github Repositery Projekt NexusForge"))
+        assertEquals(DotProjectIntent(ProjectOperation.ANALYZE),
+            DotProjectIntent.parse("Analysiere Projekt"))
+        assertEquals(DotProjectIntent(ProjectOperation.LIST),
+            DotProjectIntent.parse("Zeige meine GitHub Projekte"))
+        assertEquals(DotProjectIntent(ProjectOperation.CLONE, "owner/repo"),
+            DotProjectIntent.parse("Klone Repository owner/repo"))
+        assertNull(DotProjectIntent.parse("Lade Repository owner/repo; false"))
+    }
 }
