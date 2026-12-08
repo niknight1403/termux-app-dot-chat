@@ -64,4 +64,27 @@ class GitHubWorkspaceTest {
         val command = GitHubWorkspace.updateCommand("owner/repo")
         assertTrue(command.contains("status --porcelain) &&"))
     }
+
+    @Test fun patchGuardAcceptsOnlyReviewedTextChanges() {
+        val review = SourceReview("owner/repo", "a".repeat(40), 2, false, listOf(
+            ReviewFile("src/main.kt", "old\n", false),
+            ReviewFile("src/partial.kt", "old\n", true)
+        ))
+        val patch = "diff --git a/src/main.kt b/src/main.kt\n--- a/src/main.kt\n+++ b/src/main.kt\n@@ -1 +1 @@\n-old\n+new\n"
+        assertEquals(patch, PatchGuard.validate(review, patch))
+        for (invalid in listOf(
+            patch.replace("src/main.kt", "src/partial.kt"),
+            patch.replace("src/main.kt", "../main.kt"),
+            patch.replace("src/main.kt", ".env"),
+            patch.replace("+++ b/src/main.kt", "+++ /dev/null"),
+            patch.replace("@@ -1 +1 @@", "@@ -2,5 +1 @@"),
+            patch.replace("+new", "GIT binary patch"),
+            patch + "rename to src/other.kt\n",
+            "NO_PATCH"
+        )) {
+            var rejected = false
+            try { PatchGuard.validate(review, invalid) } catch (_: Exception) { rejected = true }
+            assertTrue("Unexpected acceptance: $invalid", rejected)
+        }
+    }
 }
