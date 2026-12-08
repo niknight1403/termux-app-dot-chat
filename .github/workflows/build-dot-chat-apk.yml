@@ -64,7 +64,7 @@ jobs:
           test -f "$sdk_root/ndk/29.0.14206865/source.properties"
 
       - name: Gradle Wrapper ausführbar machen & Cache vorbereiten
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
