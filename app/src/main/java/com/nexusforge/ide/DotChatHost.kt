@@ -49,7 +49,6 @@ object DotChatHost {
     fun attach(activity: TermuxActivity, container: FrameLayout?) {
         if (container == null) return
 
-        // Stellt sicher, dass ComposeView auch in Activities ohne ComponentActivity-Base sicher lebt
         ViewTreeLifecycleOwner.get(activity.window.decorView)?.let {
             ViewTreeLifecycleOwner.set(container, it)
         }
@@ -62,6 +61,11 @@ object DotChatHost {
 
         val sessionBridge = TermuxSessionBridge(activity)
         val tokenVault = TokenVault(activity.applicationContext)
+        val agentLoop = AutonomousAgentLoop(
+            sessionBridge = sessionBridge,
+            redactor = SecretRedactor,
+            maxSteps = 3
+        )
 
         val composeView = ComposeView(activity).apply {
             id = android.view.View.generateViewId()
@@ -73,8 +77,9 @@ object DotChatHost {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 DotChatSplitPanel(
-                    sessionBridge = sessionBridge,
-                    tokenVault = tokenVault
+                    agentLoop = agentLoop,
+                    tokenVault = tokenVault,
+                    redactor = SecretRedactor
                 )
             }
         }
@@ -86,12 +91,18 @@ object DotChatHost {
 
 @Composable
 private fun DotChatSplitPanel(
-    sessionBridge: TermuxSessionBridge,
-    tokenVault: TokenVault
+    agentLoop: AutonomousAgentLoop,
+    tokenVault: TokenVault,
+    redactor: SecretRedactor
 ) {
     val modelName by tokenVault.modelName.collectAsState()
+    val loopState by agentLoop.state.collectAsState()
     var inputText by remember { mutableStateOf("") }
-    val logs = remember { mutableStateListOf("Dot Chat bereit • Session-Bridge aktiv") }
+    val logs = remember {
+        mutableStateListOf(
+            redactor.redact("Dot Chat bereit • AutonomousAgentLoop + SecretRedactor aktiv")
+        )
+    }
 
     Surface(
         modifier = Modifier
@@ -110,7 +121,7 @@ private fun DotChatSplitPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "DOT CHAT • TERMUX AGENT",
+                    text = "DOT CHAT • ${loopState.phase.name} (${loopState.step}/${loopState.maxSteps})",
                     color = androidx.compose.ui.graphics.Color(0xFF00E5FF),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -160,7 +171,7 @@ private fun DotChatSplitPanel(
                     singleLine = true,
                     placeholder = {
                         Text(
-                            text = "Befehl oder Aufgabe...",
+                            text = "Ziel oder Befehl an AgentLoop...",
                             fontSize = 12.sp,
                             color = androidx.compose.ui.graphics.Color(0xFF8B949E)
                         )
@@ -180,24 +191,30 @@ private fun DotChatSplitPanel(
 
                 Button(
                     onClick = {
-                        val cmd = inputText.trim()
-                        if (cmd.isNotEmpty()) {
-                            val sent = sessionBridge.sendCommand(cmd)
-                            logs.add(
-                                if (sent) "→ $cmd"
-                                else "! Keine aktive TerminalSession gefunden"
-                            )
-                            inputText = ""
+                        val raw = inputText.trim()
+                        if (raw.isNotEmpty()) {
+                            if (loopState.phase == LoopPhase.RUNNING) {
+                                agentLoop.stop { line -> logs.add(redactor.redact(line)) }
+                            } else {
+                                agentLoop.start(raw) { line -> logs.add(redactor.redact(line)) }
+                                inputText = ""
+                            }
+                        } else if (loopState.phase == LoopPhase.RUNNING) {
+                            agentLoop.stop { line -> logs.add(redactor.redact(line)) }
                         }
                     },
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+                        containerColor = if (loopState.phase == LoopPhase.RUNNING) {
+                            androidx.compose.ui.graphics.Color(0xFFFF4DA6)
+                        } else {
+                            androidx.compose.ui.graphics.Color(0xFF00E5FF)
+                        },
                         contentColor = androidx.compose.ui.graphics.Color(0xFF080A0F)
                     )
                 ) {
                     Text(
-                        text = "RUN",
+                        text = if (loopState.phase == LoopPhase.RUNNING) "STOP" else "RUN",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
