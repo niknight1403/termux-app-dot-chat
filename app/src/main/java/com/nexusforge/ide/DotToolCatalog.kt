@@ -50,18 +50,35 @@ object DotToolCatalog {
         DotTool("processes", "Prozesse anzeigen", "Zeige Prozesse", listOf(step("Prozessliste", "ps -A"))),
         DotTool("packages", "Installierte Pakete", "Zeige installierte Pakete", listOf(step("Paketbestand", "dpkg-query -W"))),
         DotTool("versions", "Entwicklerversionen", "Zeige Werkzeugversionen", listOf(step("Versionen prüfen", "for tool in git gh curl python3 node npm clang cmake; do if command -v \"\$tool\" >/dev/null 2>&1; then \"\$tool\" --version 2>&1 | head -n 1; fi; done"))),
+        DotTool("memory", "Arbeitsspeicher prüfen", "Prüfe Arbeitsspeicher", listOf(step("RAM anzeigen", "if command -v free >/dev/null 2>&1; then free -h; else head -n 5 /proc/meminfo; fi"))),
+        DotTool("directory", "Arbeitsordner anzeigen", "Wo bin ich", listOf(step("Arbeitsordner", "pwd"))),
+        DotTool("git_status", "Git-Status und Branch", "Prüfe Git Status", listOf(step("Repository prüfen", "git status --short --branch"))),
+        DotTool("git_history", "Git-Verlauf", "Zeige Git Verlauf", listOf(step("Letzte Commits", "git log -10 --oneline"))),
+        DotTool("git_diff", "Git-Änderungen", "Zeige Git Änderungen", listOf(step("Änderungen", "git diff --stat && git diff --cached --stat"))),
+        DotTool("node_check", "Node-Projekt prüfen", "Teste Node Projekt", listOf(step("Projekt und Runtime prüfen", "test -f package.json && node --version && npm --version"), step("Tests ausführen", "npm test")), true),
+        DotTool("node_build", "Node-Projekt bauen", "Baue Node Projekt", listOf(step("Projekt prüfen", "test -f package.json"), step("Build", "npm run build")), true),
+        DotTool("node_install", "Node-Abhängigkeiten installieren", "Installiere Node Abhängigkeiten", listOf(step("Lockfile prüfen", "test -f package.json && test -f package-lock.json"), step("Reproduzierbare Installation", "npm ci")), true),
+        DotTool("python_check", "Python-Projekt prüfen", "Teste Python Projekt", listOf(step("Python prüfen", "python3 --version"), step("Unit-Tests", "python3 -m unittest discover -v")), true),
+        DotTool("python_venv", "Python-Umgebung erstellen", "Erstelle Python Umgebung", listOf(step("Virtuelle Umgebung anlegen", "python3 -m venv .venv"), step("Interpreter prüfen", ".venv/bin/python --version")), true),
+        DotTool("docker_check", "Docker-Verfügbarkeit", "Prüfe Docker", listOf(step("Docker und Compose prüfen", "command -v docker && docker --version && docker compose version"), step("Daemon erreichbar", "docker info --format '{{.ServerVersion}}'"))),
+        DotTool("llm_check", "LiteLLM lokal prüfen", "Prüfe LiteLLM", listOf(step("Lokaler Proxy", "curl --fail --silent --show-error --max-time 10 http://127.0.0.1:4000/health/liveliness"))),
+        DotTool("shell_check", "Shell-Skript prüfen", "Prüfe Shell Skript", listOf(step("Shellcheck prüfen", "shellcheck --version"))),
+        DotTool("network_check", "Netzwerkverbindung prüfen", "Prüfe Internet", listOf(step("HTTPS-Verbindung zu GitHub", "curl --head --fail --silent --show-error --max-time 15 https://github.com/"))),
+        DotTool("large_files", "Große Dateien im Arbeitsordner", "Finde große Dateien", listOf(step("Dateien über 100 MB", "find . -type f -size +100M -print"))),
+        DotTool("project_files", "Projektdateien finden", "Finde Projektdateien", listOf(step("Projektmanifeste", "find . -maxdepth 4 -type f \\( -name package.json -o -name pyproject.toml -o -name build.gradle -o -name build.gradle.kts \\) -not -path '*/node_modules/*' -not -path '*/.git/*'"))),
         DotTool("ubuntu", "Ubuntu installieren", "Installiere Ubuntu", listOf(step("Ubuntu einrichten", DotCommandPlanner.plan("Installiere Ubuntu")!!)), true)
     )
 
     fun resolve(input: String): List<DotStep>? {
-        val raw = input.trim()
-        if (raw.isEmpty() || raw.any { it.isISOControl() }) return null
+        val original = input.trim()
+        val raw = DotNaturalChat.normalize(original)
+        if (original.any { it.isISOControl() } || raw.isEmpty()) return null
         if (raw.startsWith("shell:", true)) return null
         val parts = raw.split(Regex("(?i)\\s+(?:und danach|danach|anschließend|anschliessend)\\s+"))
         if (parts.size > 6) return null
         val result = mutableListOf<DotStep>()
         for (part in parts) {
-            val text = part.trim().lowercase(Locale.ROOT).trimEnd('.', '!', '?')
+            val text = DotNaturalChat.normalize(part).lowercase(Locale.ROOT).trimEnd('.', '!', '?')
             val exact = tools.firstOrNull { it.request.lowercase(Locale.ROOT) == text }
             val alias = when (text) {
                 "installiere alles an werkzeugen", "installiere alle benötigten tools", "installiere alles nötige", "installiere tools", "richte die entwicklungsumgebung ein", "installiere entwicklungsumgebung", "installiere die werkzeuge" -> "dev"
@@ -78,8 +95,9 @@ object DotToolCatalog {
                 "zeige mir die dateien" -> "files"
                 else -> null
             }
-            val tool = exact ?: tools.firstOrNull { it.id == alias }
+            val tool = exact ?: tools.firstOrNull { it.id == (alias ?: DotNaturalChat.toolId(text)) }
             if (tool != null) result.addAll(tool.steps)
+            else if (DotNaturalChat.command(part) != null) result.add(step("Chat-Befehl", DotNaturalChat.command(part)!!))
             else if (parts.size == 1) return null
             else {
                 val command = DotCommandPlanner.plan(part) ?: return null
