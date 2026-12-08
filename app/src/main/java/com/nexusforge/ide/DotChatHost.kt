@@ -117,9 +117,18 @@ object DotChatHost {
         activity.window.navigationBarColor = ink
         nav.setBackgroundColor(ink)
         nav.setPadding(dp(5), dp(6), dp(5), dp(6))
-        val tools = Button(activity).apply { text = "Tools" }
+        val tools = Button(activity).apply { text = "◇\nTools" }
+        sessions.text = "▤\nSitzungen"
+        shell.text = "›_\nShell"
+        chat.text = "◉\nDOT Chat"
         nav.addView(tools, LinearLayout.LayoutParams(0, dp(54), 1f))
         val buttons = listOf(sessions, shell, chat, tools)
+        val sessionDrawer = activity.findViewById<LinearLayout>(R.id.left_drawer)
+        sessionDrawer.setBackgroundColor(panel)
+        sessionDrawer.setPadding(dp(8), dp(10), dp(8), dp(10))
+        sessionDrawer.addView(label("SITZUNGEN", 16f, cyan, true), 0, LinearLayout.LayoutParams(-1, dp(36)))
+        activity.findViewById<View>(R.id.new_session_button).background = surface()
+        activity.findViewById<View>(R.id.toggle_keyboard_button).background = surface()
         fun select(active: Button) {
             for (button in buttons) {
                 button.isSelected = button == active
@@ -289,6 +298,7 @@ object DotChatHost {
             override fun onViewAttachedToWindow(view: View) {}
             override fun onViewDetachedFromWindow(view: View) { loop.stop {} }
         })
-        showShell()
+        // Keep the real terminal visible during first-run bootstrap.
+        select(shell)
     }
 }
