@@ -1,13 +1,75 @@
 package com.nexusforge.ide
 
+import android.content.Context
+import android.graphics.*
 import android.graphics.drawable.GradientDrawable
-import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.*
 import androidx.drawerlayout.widget.DrawerLayout
 import com.termux.R
 import com.termux.app.TermuxActivity
+import kotlin.math.*
+
+private val ink = Color.rgb(2, 7, 13)
+private val panel = Color.rgb(6, 24, 39)
+private val cyan = Color.rgb(0, 221, 255)
+private val violet = Color.rgb(178, 92, 255)
+private val white = Color.rgb(234, 247, 255)
+private val muted = Color.rgb(133, 169, 190)
+
+private class QuantumCore(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val x = width / 2f
+        val y = height / 2f
+        val r = min(width * .24f, height * .32f)
+        if (r <= 0f) return
+        val t = (android.os.SystemClock.uptimeMillis() % 12000L) / 12000f * 2f * PI.toFloat()
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(x, y, r * 2.2f, intArrayOf(0x4435BFFF, 0x1900BBFF, Color.TRANSPARENT), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(x, y, r * 2.2f, paint)
+        paint.shader = RadialGradient(x-r*.35f, y-r*.45f, r*1.6f, intArrayOf(0xff2a98c8.toInt(), 0xff073c64.toInt(), 0xff020815.toInt()), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(x, y, r, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = cyan
+        canvas.drawCircle(x, y, r, paint)
+        paint.color = 0x6633CFFF
+        for (i in -2..2) {
+            val a = i * r / 3f
+            val h = sqrt(max(0f, r*r-a*a))
+            canvas.drawOval(x-h, y+a-r*.12f, x+h, y+a+r*.12f, paint)
+        }
+        for (i in 0..2) {
+            canvas.save()
+            canvas.rotate(i * 60f - 18f, x, y)
+            paint.color = if (i == 1) violet else cyan
+            paint.strokeWidth = 2.5f
+            canvas.drawOval(x-r*1.85f, y-r*.42f, x+r*1.85f, y+r*.42f, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(x + cos(t+i*2f)*r*1.85f, y+sin(t+i*2f)*r*.42f, 4f, paint)
+            paint.style = Paint.Style.STROKE
+            canvas.restore()
+        }
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        paint.color = white
+        paint.textSize = r*.49f
+        canvas.drawText("DOT", x, y+r*.08f, paint)
+        paint.textSize = r*.19f
+        paint.color = cyan
+        canvas.drawText("QUANTUM NEXUS", x, y+r*.4f, paint)
+        if (isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33L)
+    }
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == VISIBLE) invalidate()
+    }
+}
 
 object DotChatHost {
     @JvmStatic
@@ -16,16 +78,96 @@ object DotChatHost {
         val sessions = activity.findViewById<Button>(R.id.orbit_sessions)
         val shell = activity.findViewById<Button>(R.id.orbit_shell)
         val chat = activity.findViewById<Button>(R.id.orbit_chat)
-        val loop = AutonomousAgentLoop(TermuxSessionBridge(activity))
-        fun tint(id: Int) = androidx.core.content.ContextCompat.getColor(activity, id)
-        fun dp(n: Int) = (n * activity.resources.displayMetrics.density + 0.5f).toInt()
+        val root = activity.findViewById<LinearLayout>(R.id.activity_termux_root_view)
+        val nav = shell.parent as LinearLayout
+        val bridge = TermuxSessionBridge(activity)
+        val loop = AutonomousAgentLoop(bridge)
+        fun dp(n: Int) = (n * activity.resources.displayMetrics.density + .5f).toInt()
+        fun surface(active: Boolean = false, accent: Int = cyan) = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (active) intArrayOf(0xff123e5a.toInt(), 0xff10152e.toInt()) else intArrayOf(panel, ink)
+        ).apply {
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), if (active) accent else 0xff16435a.toInt())
+        }
+        fun label(value: String, size: Float = 14f, color: Int = white, bold: Boolean = false) =
+            TextView(activity).apply {
+                text = value; textSize = size; setTextColor(color)
+                if (bold) typeface = Typeface.DEFAULT_BOLD
+            }
+        fun action(value: String, click: () -> Unit) = Button(activity).apply {
+            text = value; isAllCaps = false; textSize = 12f
+            setTextColor(cyan); background = surface()
+            minHeight = dp(44); minimumHeight = dp(44)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnClickListener { click() }
+        }
+        fun column() = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(ink)
+            isClickable = true
+        }
+        fun add(parent: LinearLayout, view: View, height: Int = -2, weight: Float = 0f) {
+            parent.addView(view, LinearLayout.LayoutParams(-1, if (height >= 0) dp(height) else height, weight).apply { bottomMargin = dp(7) })
+        }
+
+        root.setBackgroundColor(ink)
+        activity.window.statusBarColor = ink
+        activity.window.navigationBarColor = ink
+        nav.setBackgroundColor(ink)
+        nav.setPadding(dp(5), dp(6), dp(5), dp(6))
+        val tools = Button(activity).apply { text = "Tools" }
+        nav.addView(tools, LinearLayout.LayoutParams(0, dp(54), 1f))
+        val buttons = listOf(sessions, shell, chat, tools)
         fun select(active: Button) {
-            for (button in listOf(sessions, shell, chat)) {
+            for (button in buttons) {
                 button.isSelected = button == active
-                button.setTextColor(tint(if (button == active) R.color.orbit_cyan else R.color.orbit_text))
+                button.isAllCaps = false
+                button.textSize = 11f
+                button.setTextColor(if (button == active) cyan else muted)
+                button.background = surface(button == active)
+                button.layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+                    marginStart = dp(3); marginEnd = dp(3)
+                }
+                button.setPadding(0, dp(4), 0, dp(4))
             }
         }
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setBackgroundColor(ink)
+        }
+        val titleBlock = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val title = label("Termux DOT Chat", 18f, white, true)
+        val subtitle = label("QUANTUM NEXUS", 11f, cyan, true)
+        titleBlock.addView(title); titleBlock.addView(subtitle)
+        val home = action("◈") {}
+        home.contentDescription = "Quantum Nexus Startseite"
+        header.addView(home, LinearLayout.LayoutParams(dp(46), dp(44)))
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+        header.addView(action("⚙") { activity.findViewById<View>(R.id.settings_button).performClick() }.apply {
+            contentDescription = "Einstellungen"
+        }, LinearLayout.LayoutParams(dp(46), dp(44)))
+        root.addView(header, 0, LinearLayout.LayoutParams(-1, -2))
+
+        val dashboard = column()
+        val chatPage = column()
+        val toolsPage = column()
+        container.addView(dashboard, FrameLayout.LayoutParams(-1, -1))
+        container.addView(chatPage, FrameLayout.LayoutParams(-1, -1))
+        container.addView(toolsPage, FrameLayout.LayoutParams(-1, -1))
+        var activePage: LinearLayout? = null
+        fun show(page: LinearLayout, button: Button) {
+            activePage = page
+            drawer.closeDrawers()
+            for (p in listOf(dashboard, chatPage, toolsPage)) p.visibility = if (p == page) View.VISIBLE else View.GONE
+            container.visibility = View.VISIBLE
+            select(button)
+        }
         fun showShell() {
+            activePage = null
             container.visibility = View.GONE
             drawer.closeDrawers()
             activity.findViewById<View>(R.id.terminal_view).requestFocus()
@@ -33,49 +175,51 @@ object DotChatHost {
         }
         shell.setOnClickListener { showShell() }
         sessions.setOnClickListener {
+            activePage = null
             container.visibility = View.GONE
             drawer.openDrawer(Gravity.START)
+            select(sessions)
         }
         drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
             override fun onDrawerOpened(drawerView: View) { select(sessions) }
             override fun onDrawerClosed(drawerView: View) {
-                select(if (container.visibility == View.VISIBLE) chat else shell)
+                select(when (activePage) { toolsPage -> tools; chatPage, dashboard -> chat; else -> shell })
             }
         })
-        chat.setOnClickListener {
-            drawer.closeDrawers()
-            container.visibility = View.VISIBLE
-            select(chat)
-        }
-        select(shell)
+        chat.setOnClickListener { show(chatPage, chat) }
+        tools.setOnClickListener { show(toolsPage, tools) }
 
-        val column = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(8))
-            isClickable = true
+        val homeScroll = ScrollView(activity)
+        val homeContent = column()
+        homeContent.setPadding(0, 0, 0, 0)
+        homeScroll.addView(homeContent)
+        add(dashboard, homeScroll, 0, 1f)
+        add(homeContent, QuantumCore(activity), 180)
+        val status = label("Lokale Android-Umgebung", 13f, cyan, true)
+        add(homeContent, status)
+        add(homeContent, label("DEIN WORKSPACE", 12f, muted, true))
+        add(homeContent, action("Shell / Termux öffnen") { showShell() }, 54)
+        add(homeContent, action("DOT Chat · Auftrag eingeben") { show(chatPage, chat) }, 54)
+        add(homeContent, action("Sitzungen verwalten") { sessions.performClick() }, 54)
+        add(homeContent, action("Werkzeuge & Linux") { show(toolsPage, tools) }, 54)
+        home.setOnClickListener {
+            status.text = if (bridge.currentSession()?.isRunning == true) "● Terminal-Sitzung aktiv" else "○ Keine aktive Terminal-Sitzung"
+            show(dashboard, chat)
         }
-        container.addView(column)
-        val title = TextView(activity).apply {
-            text = "DOT Chat"
-            textSize = 24f
-            setTextColor(tint(R.color.orbit_text))
-        }
-        column.addView(title)
+
+        add(chatPage, label("DOT Chat", 24f, white, true))
+        add(chatPage, QuantumCore(activity), 105)
+        val chatStatus = label("Lokale Befehlsübersetzung · kein LLM verbunden", 12f, muted)
+        add(chatPage, chatStatus)
         val scroll = ScrollView(activity)
-        column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val messages = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(messages)
+        add(chatPage, scroll, 0, 1f)
         fun message(value: String, user: Boolean = false) {
-            val bubble = TextView(activity).apply {
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(tint(if (user) R.color.orbit_message else R.color.orbit_panel))
-                }
-                text = SecretRedactor.redact(value)
+            val bubble = label(SecretRedactor.redact(value), 14f, if (user) white else cyan).apply {
+                background = surface(user, violet)
                 setTextIsSelectable(true)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                setTextColor(tint(if (user) R.color.orbit_violet else R.color.orbit_cyan))
-                typeface = Typeface.MONOSPACE
+                setPadding(dp(12), dp(10), dp(12), dp(10))
             }
             messages.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (user) Gravity.END else Gravity.START
@@ -83,38 +227,68 @@ object DotChatHost {
             })
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
-        message("Lokale Befehlsübersetzung · z. B. Installiere alle Werkzeuge, Installiere Ubuntu, Zeige Dateien. Für freie Shell-Befehle: shell: <Befehl>. Kein KI-Modell verbunden.")
+        message("Bereit für deinen nächsten Auftrag. Beispiele: Installiere alle Werkzeuge · Installiere Ubuntu · Zeige Dateien.")
         val input = EditText(activity).apply {
-            hint = "Auftrag oder Shell-Befehl"
+            hint = "Auftrag eingeben …"
             setSingleLine()
-            setTextColor(tint(R.color.orbit_text))
-            setHintTextColor(tint(R.color.orbit_violet))
+            setTextColor(white); setHintTextColor(muted)
+            background = surface()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        column.addView(input)
-        val run = Button(activity).apply { text = "Ausführen" }
-        column.addView(run)
+        val composer = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val run = action("Senden") {}
+        composer.addView(input, LinearLayout.LayoutParams(0, dp(52), 1f))
+        composer.addView(run, LinearLayout.LayoutParams(dp(92), dp(52)).apply { marginStart = dp(7) })
+        add(chatPage, composer)
+        fun prepare(command: String) {
+            show(chatPage, chat)
+            input.setText(command)
+            input.setSelection(input.text.length)
+        }
         run.setOnClickListener {
             if (loop.state.value.phase == LoopPhase.RUNNING) {
                 loop.stop { message(it) }
-                run.text = "Ausführen"
+                run.text = "Senden"
+                chatStatus.text = "Überwachung beendet"
             } else {
                 val command = input.text.toString().trim()
                 if (command.isNotEmpty()) {
                     message(command, true)
                     input.text.clear()
-                    run.text = "Überwachung stoppen"
+                    run.text = "Stopp"
+                    chatStatus.text = "● Auftrag in Bearbeitung"
                     loop.start(command) { line ->
                         activity.runOnUiThread {
                             message(line)
-                            if (loop.state.value.phase != LoopPhase.RUNNING) run.text = "Ausführen"
+                            if (loop.state.value.phase != LoopPhase.RUNNING) {
+                                run.text = "Senden"
+                                chatStatus.text = loop.state.value.lastSummary
+                            }
                         }
                     }
                 }
             }
         }
+        val toolScroll = ScrollView(activity)
+        val toolContent = column().apply { setPadding(0, 0, 0, 0) }
+        toolScroll.addView(toolContent)
+        add(toolsPage, toolScroll, 0, 1f)
+        add(toolContent, label("Werkzeuge", 24f, white, true))
+        add(toolContent, label("Auftrag auswählen und im DOT Chat bestätigen.", 13f, muted))
+        for ((name, command) in listOf(
+            "Entwicklungswerkzeuge installieren" to "Installiere alle Werkzeuge",
+            "Ubuntu installieren" to "Installiere Ubuntu",
+            "Ubuntu öffnen" to "Starte Ubuntu",
+            "Pakete aktualisieren" to "Aktualisiere Pakete",
+            "Dateien anzeigen" to "Zeige Dateien",
+            "Systeminformationen" to "shell: uname -a",
+            "Speicher prüfen" to "shell: df -h",
+            "Installierte Pakete" to "shell: pkg list-installed"
+        )) add(toolContent, action(name) { prepare(command) }, 52)
         container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {}
             override fun onViewDetachedFromWindow(view: View) { loop.stop {} }
         })
+        showShell()
     }
 }
