@@ -226,6 +226,45 @@ object DotChatHost {
         add(chatPage, QuantumCore(activity), 105)
         val chatStatus = label("Lokale Befehlsübersetzung · kein LLM verbunden", 12f, muted)
         add(chatPage, chatStatus)
+        val workflowToggle = action("▸ Live-Workflow · Bereit") {}
+        workflowToggle.contentDescription = "Live-Workflow auf- oder zuklappen"
+        add(chatPage, workflowToggle, 46)
+        val workflowScroll = ScrollView(activity).apply {
+            visibility = View.GONE
+            background = surface()
+            isFillViewport = true
+        }
+        val workflowText = label("Noch kein Auftrag.", 12f, cyan).apply {
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        workflowScroll.addView(workflowText)
+        add(chatPage, workflowScroll, 170)
+        val workflowEntries = ArrayDeque<String>()
+        var workflowOpen = false
+        var liveTail = ""
+        fun workflowTitle() {
+            val state = loop.state.value
+            val icon = if (workflowOpen) "▾" else "▸"
+            val status = when (state.phase) {
+                LoopPhase.RUNNING -> "Läuft ${state.step}/${state.maxSteps}"
+                LoopPhase.COMPLETED -> "${state.maxSteps}/${state.maxSteps} bestätigt"
+                LoopPhase.ERROR -> "Fehler · ${state.step}/${state.maxSteps}"
+                LoopPhase.IDLE -> "Bereit / gestoppt"
+            }
+            workflowToggle.text = "$icon Live-Workflow · $status"
+        }
+        fun renderWorkflow() {
+            workflowText.text = (workflowEntries.joinToString("\n\n") + if (liveTail.isNotEmpty()) "\n\n" + liveTail else "").ifBlank { "Noch kein Auftrag." }
+            workflowTitle()
+            if (workflowOpen) workflowScroll.post { workflowScroll.fullScroll(View.FOCUS_DOWN) }
+        }
+        workflowToggle.setOnClickListener {
+            workflowOpen = !workflowOpen
+            workflowScroll.visibility = if (workflowOpen) View.VISIBLE else View.GONE
+            renderWorkflow()
+        }
         val scroll = ScrollView(activity)
         val messages = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(messages)
@@ -242,7 +281,7 @@ object DotChatHost {
             })
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
-        message("Bereit für deinen nächsten Auftrag. Beispiele: Installiere alle Werkzeuge · Installiere Ubuntu · Zeige Dateien.")
+        message("DOT ist bereit. Beschreibe deinen Auftrag, z. B. „Repariere curl“, „Installiere alle Werkzeuge und danach prüfe das System“. Der Live-Workflow zeigt die echten Befehle und Ergebnisse.")
         val input = EditText(activity).apply {
             hint = "Auftrag eingeben …"
             setSingleLine()
@@ -260,26 +299,54 @@ object DotChatHost {
             input.setText(command)
             input.setSelection(input.text.length)
         }
+        fun beginWorkflow() {
+            workflowEntries.clear()
+            liveTail = ""
+            workflowOpen = true
+            workflowScroll.visibility = View.VISIBLE
+            workflowText.text = "Auftrag wird vorbereitet …"
+            chatStatus.text = "● Auftrag in Bearbeitung"
+            run.text = "Stopp"
+            run.isEnabled = true
+        }
+        fun onAgentLog(line: String) {
+            activity.runOnUiThread {
+                if (line.startsWith("[LIVE]")) {
+                    liveTail = line
+                } else {
+                    if (line.startsWith("[OUT]") || line.startsWith("[STEP") || line.startsWith("[ERR]") || line.startsWith("[DONE]")) liveTail = ""
+                    workflowEntries.addLast(line)
+                    while (workflowEntries.size > 100) workflowEntries.removeFirst()
+                    while (workflowEntries.sumOf { it.length } > 30000 && workflowEntries.size > 1) workflowEntries.removeFirst()
+                }
+                renderWorkflow()
+                val state = loop.state.value
+                if (line.startsWith("[DONE]") || line.startsWith("[ERR]") || line.startsWith("[SHELL]") || line.startsWith("[STOP]")) {
+                    message(line)
+                }
+                if (state.phase != LoopPhase.RUNNING) {
+                    run.text = "Senden"
+                    run.isEnabled = true
+                    chatStatus.text = state.lastSummary
+                } else {
+                    chatStatus.text = "● Schritt ${state.step}/${state.maxSteps} · " + state.lastSummary
+                }
+            }
+        }
+        var extraIntent: ((String) -> Boolean)? = null
         run.setOnClickListener {
             if (loop.state.value.phase == LoopPhase.RUNNING) {
-                loop.stop { message(it) }
-                run.text = "Senden"
-                chatStatus.text = "Überwachung beendet"
+                run.text = "Stoppt …"
+                run.isEnabled = false
+                loop.stop { onAgentLog(it) }
             } else {
                 val command = input.text.toString().trim()
                 if (command.isNotEmpty()) {
                     message(command, true)
                     input.text.clear()
-                    run.text = "Stopp"
-                    chatStatus.text = "● Auftrag in Bearbeitung"
-                    loop.start(command) { line ->
-                        activity.runOnUiThread {
-                            message(line)
-                            if (loop.state.value.phase != LoopPhase.RUNNING) {
-                                run.text = "Senden"
-                                chatStatus.text = loop.state.value.lastSummary
-                            }
-                        }
+                    if (extraIntent?.invoke(command) != true) {
+                        beginWorkflow()
+                        loop.start(command, ::onAgentLog)
                     }
                 }
             }
@@ -290,16 +357,13 @@ object DotChatHost {
         add(toolsPage, toolScroll, 0, 1f)
         add(toolContent, label("Werkzeuge", 24f, white, true))
         add(toolContent, label("Auftrag auswählen und im DOT Chat bestätigen.", 13f, muted))
-        for ((name, command) in listOf(
-            "Entwicklungswerkzeuge installieren" to "Installiere alle Werkzeuge",
-            "Ubuntu installieren" to "Installiere Ubuntu",
-            "Ubuntu öffnen" to "Starte Ubuntu",
-            "Pakete aktualisieren" to "Aktualisiere Pakete",
-            "Dateien anzeigen" to "Zeige Dateien",
-            "Systeminformationen" to "shell: uname -a",
-            "Speicher prüfen" to "shell: df -h",
-            "Installierte Pakete" to "shell: pkg list-installed"
-        )) add(toolContent, action(name) { prepare(command) }, 52)
+        for (tool in DotToolCatalog.tools) {
+            add(toolContent, action(tool.title + " · " + tool.steps.size + " Schritte") { prepare(tool.request) }, 52)
+        }
+        add(toolContent, action("Ubuntu öffnen") { prepare("Starte Ubuntu") }, 52)
+        add(toolContent, action("Ubuntu verlassen") { prepare("exit") }, 52)
+        add(toolContent, action("Arbeitsordner anzeigen") { prepare("pwd") }, 52)
+        add(toolContent, action("GitHub Workspace öffnen") { show(projectsPage, projects) }, 52)
         // Credentials stay in the current screen instance, not in shell history or preferences.
         val projectScroll = ScrollView(activity)
         val projectContent = column().apply { setPadding(0, 0, 0, 0) }
@@ -533,7 +597,7 @@ object DotChatHost {
         add(projectContent, resultList)
         container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {}
-            override fun onViewDetachedFromWindow(view: View) { loop.stop {}; tokenField.text.clear(); modelKeyField.text.clear(); executor.shutdownNow() }
+            override fun onViewDetachedFromWindow(view: View) { loop.close(); tokenField.text.clear(); modelKeyField.text.clear(); executor.shutdownNow() }
         })
         // Keep the real terminal visible during first-run bootstrap.
         select(shell)
