@@ -19,6 +19,10 @@ object DotToolCatalog {
         DotTool(id, title, request, listOf(refresh, upgrade, packages(termux, linux), step("Installation verifizieren", verify)), true)
 
     val tools = listOf(
+        DotTool("android_profile", "Android-Geräteprofil", "Analysiere mein Handy", listOf(
+            step("Android-Version und Architektur", "/system/bin/getprop ro.build.version.release && /system/bin/getprop ro.product.cpu.abi && uname -r"),
+            step("App-Identität und Speicher", "id && df -h .")
+        )),
         DotTool("system", "Systemdiagnose", "Prüfe das System", listOf(
             step("Umgebung erkennen", "uname -a; id; if [ -r /etc/os-release ]; then cat /etc/os-release; else printf '%s\\n' 'Termux / Android'; fi"),
             step("Speicher prüfen", "df -h"),

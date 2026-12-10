@@ -11,63 +11,34 @@ import com.termux.R
 import com.termux.app.TermuxActivity
 import kotlin.math.*
 
-private val ink = Color.rgb(2, 7, 13)
-private val panel = Color.rgb(6, 24, 39)
-private val cyan = Color.rgb(0, 221, 255)
-private val violet = Color.rgb(178, 92, 255)
+private val ink = Color.rgb(8, 22, 28)
+private val panel = Color.rgb(16, 38, 47)
+private val cyan = Color.rgb(116, 232, 207)
+private val cobalt = Color.rgb(140, 184, 255)
 private val white = Color.rgb(234, 247, 255)
 private val muted = Color.rgb(133, 169, 190)
 
-private class QuantumCore(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val x = width / 2f
-        val y = height / 2f
-        val r = min(width * .24f, height * .32f)
-        if (r <= 0f) return
-        val t = (android.os.SystemClock.uptimeMillis() % 12000L) / 12000f * 2f * PI.toFloat()
-        paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(x, y, r * 2.2f, intArrayOf(0x4435BFFF, 0x1900BBFF, Color.TRANSPARENT), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawCircle(x, y, r * 2.2f, paint)
-        paint.shader = RadialGradient(x-r*.35f, y-r*.45f, r*1.6f, intArrayOf(0xff2a98c8.toInt(), 0xff073c64.toInt(), 0xff020815.toInt()), null, Shader.TileMode.CLAMP)
-        canvas.drawCircle(x, y, r, paint)
-        paint.shader = null
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = cyan
-        canvas.drawCircle(x, y, r, paint)
-        paint.color = 0x6633CFFF
-        for (i in -2..2) {
-            val a = i * r / 3f
-            val h = sqrt(max(0f, r*r-a*a))
-            canvas.drawOval(x-h, y+a-r*.12f, x+h, y+a+r*.12f, paint)
+private class AtlasMap(context: Context) : FrameLayout(context) {
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val anchors = listOf(.5f to .5f, .20f to .22f, .80f to .22f, .20f to .79f, .80f to .79f)
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val (fx, fy) = anchors[i]
+            val x = (width * fx - child.measuredWidth / 2f).toInt()
+            val y = (height * fy - child.measuredHeight / 2f).toInt()
+            child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
         }
-        for (i in 0..2) {
-            canvas.save()
-            canvas.rotate(i * 60f - 18f, x, y)
-            paint.color = if (i == 1) violet else cyan
-            paint.strokeWidth = 2.5f
-            canvas.drawOval(x-r*1.85f, y-r*.42f, x+r*1.85f, y+r*.42f, paint)
-            paint.style = Paint.Style.FILL
-            canvas.drawCircle(x + cos(t+i*2f)*r*1.85f, y+sin(t+i*2f)*r*.42f, 4f, paint)
-            paint.style = Paint.Style.STROKE
-            canvas.restore()
-        }
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        paint.color = white
-        paint.textSize = r*.49f
-        canvas.drawText("DOT", x, y+r*.08f, paint)
-        paint.textSize = r*.19f
-        paint.color = cyan
-        canvas.drawText("QUANTUM NEXUS", x, y+r*.4f, paint)
-        if (isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33L)
     }
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (visibility == VISIBLE) invalidate()
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val x = width * .5f
+        val y = height * .5f
+        brush.strokeWidth = resources.displayMetrics.density * 1.5f
+        brush.color = Color.rgb(39, 120, 122)
+        for ((fx, fy) in anchors.drop(1)) canvas.drawLine(x, y, width * fx, height * fy, brush)
+        super.dispatchDraw(canvas)
     }
 }
 
@@ -83,12 +54,10 @@ object DotChatHost {
         val bridge = TermuxSessionBridge(activity)
         val loop = AutonomousAgentLoop(bridge)
         fun dp(n: Int) = (n * activity.resources.displayMetrics.density + .5f).toInt()
-        fun surface(active: Boolean = false, accent: Int = cyan) = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            if (active) intArrayOf(0xff123e5a.toInt(), 0xff10152e.toInt()) else intArrayOf(panel, ink)
-        ).apply {
-            cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), if (active) accent else 0xff16435a.toInt())
+        fun surface(active: Boolean = false, accent: Int = cyan) = GradientDrawable().apply {
+            setColor(if (active) Color.rgb(26, 57, 64) else panel)
+            cornerRadius = dp(8).toFloat()
+            setStroke(dp(1), if (active) accent else Color.rgb(42, 64, 74))
         }
         fun label(value: String, size: Float = 14f, color: Int = white, bold: Boolean = false) =
             TextView(activity).apply {
@@ -96,8 +65,8 @@ object DotChatHost {
                 if (bold) typeface = Typeface.DEFAULT_BOLD
             }
         fun action(value: String, click: () -> Unit) = Button(activity).apply {
-            text = value; isAllCaps = false; textSize = 12f
-            setTextColor(cyan); background = surface()
+            text = value; isAllCaps = false; textSize = 14f
+            setTextColor(white); background = surface()
             minHeight = dp(44); minimumHeight = dp(44)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setOnClickListener { click() }
@@ -115,16 +84,18 @@ object DotChatHost {
         root.setBackgroundColor(ink)
         activity.window.statusBarColor = ink
         activity.window.navigationBarColor = ink
-        nav.setBackgroundColor(ink)
+        nav.setBackgroundColor(panel)
         nav.setPadding(dp(5), dp(6), dp(5), dp(6))
-        val tools = Button(activity).apply { text = "◇\nTools" }
-        sessions.text = "▤\nSitzungen"
-        shell.text = "›_\nShell"
-        chat.text = "◉\nDOT Chat"
+        val tools = Button(activity).apply { text = "Tools" }
+        sessions.text = "Sitzungen"
+        shell.text = "Shell"
+        chat.text = "Chat"
         nav.addView(tools, LinearLayout.LayoutParams(0, dp(54), 1f))
-        val projects = Button(activity).apply { text = "⌘\nGitHub" }
+        val projects = Button(activity).apply { text = "GitHub" }
         nav.addView(projects, LinearLayout.LayoutParams(0, dp(54), 1f))
-        val buttons = listOf(sessions, shell, chat, tools, projects)
+        val live = Button(activity).apply { text = "Studio"; contentDescription = "Live-Entwicklung" }
+        nav.addView(live, LinearLayout.LayoutParams(0, dp(54), 1f))
+        val buttons = listOf(shell, chat, tools, projects, live)
         val sessionDrawer = activity.findViewById<LinearLayout>(R.id.left_drawer)
         sessionDrawer.setBackgroundColor(panel)
         sessionDrawer.setPadding(dp(8), dp(10), dp(8), dp(10))
@@ -135,9 +106,9 @@ object DotChatHost {
             for (button in buttons) {
                 button.isSelected = button == active
                 button.isAllCaps = false
-                button.textSize = 11f
+                button.textSize = 13f
                 button.setTextColor(if (button == active) cyan else muted)
-                button.background = surface(button == active)
+                button.background = if (button == active) surface(true) else android.graphics.drawable.ColorDrawable(panel)
                 button.layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f).apply {
                     marginStart = dp(3); marginEnd = dp(3)
                 }
@@ -151,13 +122,19 @@ object DotChatHost {
             setBackgroundColor(ink)
         }
         val titleBlock = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val title = label("Termux DOT Chat", 18f, white, true)
-        val subtitle = label("QUANTUM NEXUS", 11f, cyan, true)
+        val title = label("DOT Workspace", 18f, white, true)
+        val subtitle = label("NEURAL ATLAS", 11f, cyan, true)
         titleBlock.addView(title); titleBlock.addView(subtitle)
-        val home = action("◈") {}
-        home.contentDescription = "Quantum Nexus Startseite"
-        header.addView(home, LinearLayout.LayoutParams(dp(46), dp(44)))
+        val home = action("Atlas") {}
+        home.contentDescription = "Neural Atlas öffnen"
+        header.addView(home, LinearLayout.LayoutParams(dp(64), dp(48)))
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+        nav.removeView(sessions)
+        sessions.isAllCaps = false
+        sessions.textSize = 12f
+        sessions.setTextColor(muted)
+        sessions.background = surface()
+        header.addView(sessions, LinearLayout.LayoutParams(dp(82), dp(48)))
         header.addView(action("⚙") { activity.findViewById<View>(R.id.settings_button).performClick() }.apply {
             contentDescription = "Einstellungen"
         }, LinearLayout.LayoutParams(dp(46), dp(44)))
@@ -167,6 +144,8 @@ object DotChatHost {
         val chatPage = column().apply { isFocusableInTouchMode = true }
         val toolsPage = column()
         val projectsPage = column()
+        val livePage = column()
+        container.addView(livePage, FrameLayout.LayoutParams(-1, -1))
         container.addView(dashboard, FrameLayout.LayoutParams(-1, -1))
         container.addView(chatPage, FrameLayout.LayoutParams(-1, -1))
         container.addView(toolsPage, FrameLayout.LayoutParams(-1, -1))
@@ -191,7 +170,7 @@ object DotChatHost {
         fun show(page: LinearLayout, button: Button) {
             activePage = page
             drawer.closeDrawers()
-            for (p in listOf(dashboard, chatPage, toolsPage, projectsPage)) p.visibility = if (p == page) View.VISIBLE else View.GONE
+            for (p in listOf(dashboard, chatPage, toolsPage, projectsPage, livePage)) p.visibility = if (p == page) View.VISIBLE else View.GONE
             container.visibility = View.VISIBLE
             overlayMode(true)
             select(button)
@@ -215,7 +194,7 @@ object DotChatHost {
         drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
             override fun onDrawerOpened(drawerView: View) { select(sessions) }
             override fun onDrawerClosed(drawerView: View) {
-                select(when (activePage) { toolsPage -> tools; projectsPage -> projects; chatPage, dashboard -> chat; else -> shell })
+                select(when (activePage) { livePage -> live; toolsPage -> tools; projectsPage -> projects; chatPage, dashboard -> chat; else -> shell })
             }
         })
         chat.setOnClickListener { show(chatPage, chat) }
@@ -227,24 +206,42 @@ object DotChatHost {
         homeContent.setPadding(0, 0, 0, 0)
         homeScroll.addView(homeContent)
         add(dashboard, homeScroll, 0, 1f)
-        add(homeContent, QuantumCore(activity), 180)
+        val atlas = AtlasMap(activity)
+        fun atlasNode(title: String, center: Boolean = false, click: () -> Unit): Button {
+            val node = action(title, click).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    if (center) intArrayOf(0xff267f79.toInt(), 0xff0a3b46.toInt(), ink)
+                    else intArrayOf(0xff214557.toInt(), panel, ink)).apply {
+                    cornerRadius = dp(26).toFloat()
+                    setStroke(dp(1), if (center) cyan else cobalt)
+                }
+                elevation = dp(if (center) 9 else 4).toFloat()
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            atlas.addView(node, FrameLayout.LayoutParams(dp(if (center) 116 else 88), dp(48)))
+            return node
+        }
+        val projectNode = atlasNode("Projekt öffnen", true) { show(projectsPage, projects) }
+        atlasNode("DOT Chat") { show(chatPage, chat) }
+        atlasNode("Tools") { show(toolsPage, tools) }
+        val codeNode = atlasNode("Code") { show(livePage, live) }
+        val testNode = atlasNode("Tests") { show(livePage, live) }
+        add(homeContent, label("Neural Atlas", 24f, white, true))
+        atlas.background = surface()
+        add(homeContent, atlas, 252)
         val status = label("Lokale Android-Umgebung", 13f, cyan, true)
         add(homeContent, status)
-        add(homeContent, label("DEIN WORKSPACE", 12f, muted, true))
-        add(homeContent, action("Shell / Termux öffnen") { showShell() }, 54)
-        add(homeContent, action("DOT Chat · Auftrag eingeben") { show(chatPage, chat) }, 54)
-        add(homeContent, action("Sitzungen verwalten") { sessions.performClick() }, 54)
-        add(homeContent, action("Werkzeuge & Linux") { show(toolsPage, tools) }, 54)
-        add(homeContent, action("GitHub Projekte") { show(projectsPage, projects) }, 54)
+        add(homeContent, action("Termux-Shell öffnen") { showShell() }, 48)
         home.setOnClickListener {
             status.text = if (bridge.currentSession()?.isRunning == true) "● Terminal-Sitzung aktiv" else "○ Keine aktive Terminal-Sitzung"
             show(dashboard, chat)
         }
 
         val chatHeading = label("DOT Chat", 24f, white, true)
-        val chatCore = QuantumCore(activity)
+
         add(chatPage, chatHeading)
-        add(chatPage, chatCore, 105)
+
         val chatStatus = label("Natürlichsprachige Befehle · lokal bereit", 12f, muted)
         add(chatPage, chatStatus)
         val agentSettings = action("Agent-Einstellungen") {}
@@ -268,19 +265,57 @@ object DotChatHost {
         var workflowOpen = false
         var liveTail = ""
         var externalWorkflowStatus: String? = null
+        val liveScroll = ScrollView(activity)
+        val liveContent = column()
+        liveScroll.addView(liveContent)
+        add(livePage, liveScroll, 0, 1.6f)
+        add(liveContent, label("Studio Split", 22f, white, true))
+        val liveProject = label("Kein GitHub-Projekt ausgewählt", 15f, cyan)
+        val liveStep = label("Bereit", 14f, white)
+        val liveOutput = label("Noch kein Auftrag.", 12f, muted).apply {
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+        }
+        add(liveContent, liveProject)
+        add(liveContent, liveStep)
+        live.setOnClickListener { show(livePage, live) }
+        val diffDetails = label("Noch kein Git-Diff geladen.", 12f, white).apply {
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            visibility = View.GONE
+        }
+        val diffToggle = action("Letzten Git-Diff aufklappen") {
+            diffDetails.visibility = if (diffDetails.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }.apply { visibility = View.GONE }
+        add(liveContent, diffToggle)
+        val codePane = ScrollView(activity).apply { background = surface() }
+        codePane.addView(diffDetails)
+        add(livePage, label("CODE · GIT-DIFF", 12f, cyan, true))
+        add(livePage, codePane, 0, 1f)
+        fun openStudio(code: Boolean) {
+            show(livePage, live)
+            diffDetails.visibility = View.VISIBLE
+            codePane.background = surface(code)
+            liveOutput.background = surface(!code, cobalt)
+            liveScroll.scrollTo(0, 0)
+        }
+        codeNode.setOnClickListener { openStudio(true) }
+        testNode.setOnClickListener { openStudio(false) }
         fun workflowTitle() {
             val state = loop.state.value
             val icon = if (workflowOpen) "▾" else "▸"
             val status = externalWorkflowStatus ?: when (state.phase) {
                 LoopPhase.RUNNING -> "Läuft ${state.step}/${state.maxSteps}"
                 LoopPhase.COMPLETED -> "${state.maxSteps}/${state.maxSteps} bestätigt"
-                LoopPhase.ERROR -> "Fehler · ${state.step}/${state.maxSteps}"
+                LoopPhase.ERROR -> if (state.maxSteps == 0) "Fehler" else "Fehler · ${state.step}/${state.maxSteps}"
                 LoopPhase.IDLE -> "Bereit / gestoppt"
             }
             workflowToggle.text = "$icon Live-Workflow · $status"
         }
         fun renderWorkflow() {
             workflowText.text = (workflowEntries.joinToString("\n\n") + if (liveTail.isNotEmpty()) "\n\n" + liveTail else "").ifBlank { "Noch kein Auftrag." }
+            liveStep.text = externalWorkflowStatus ?: loop.state.value.lastSummary
+            liveOutput.text = workflowText.text
             workflowTitle()
             if (workflowOpen) workflowScroll.post { workflowScroll.fullScroll(View.FOCUS_DOWN) }
         }
@@ -295,7 +330,7 @@ object DotChatHost {
         add(chatPage, scroll, 0, 1f)
         fun message(value: String, user: Boolean = false) {
             val bubble = label(SecretRedactor.redact(value), 14f, if (user) white else cyan).apply {
-                background = surface(user, violet)
+                background = surface(user, cobalt)
                 setTextIsSelectable(true)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
@@ -323,7 +358,7 @@ object DotChatHost {
         fun adaptChatHeight() {
             val compact = input.hasFocus() || (chatPage.height > 0 && chatPage.height < dp(480))
             val visibility = if (compact) View.GONE else View.VISIBLE
-            for (view in listOf(chatHeading, chatCore, chatStatus, agentSettings)) {
+            for (view in listOf(chatHeading, chatStatus, agentSettings)) {
                 if (view.visibility != visibility) view.visibility = visibility
             }
         }
@@ -348,6 +383,23 @@ object DotChatHost {
         }
         fun onAgentLog(line: String) {
             activity.runOnUiThread {
+                if (loop.state.value.lastSummary == "Git-Branch und Diff" && line.startsWith("[OUT]")) {
+                    diffDetails.visibility = View.VISIBLE
+                    val diff = android.text.SpannableStringBuilder()
+                    for (row in line.removePrefix("[OUT]").trim().lines()) {
+                        val start = diff.length
+                        diff.append(row).append('\n')
+                        val tint = when {
+                            row.startsWith("+") -> cyan
+                            row.startsWith("-") -> Color.rgb(255, 164, 166)
+                            row.startsWith("@@") -> cobalt
+                            else -> muted
+                        }
+                        diff.setSpan(android.text.style.ForegroundColorSpan(tint), start, diff.length, 0)
+                    }
+                    diffDetails.text = diff
+                    diffToggle.visibility = View.VISIBLE
+                }
                 if (line.startsWith("[LIVE]")) {
                     liveTail = line
                 } else {
@@ -467,6 +519,31 @@ object DotChatHost {
         var proposedPatch: String? = null
         var busy = false
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        fun liveAction(title: String, build: (GitHubProject) -> String) {
+            val project = selected
+            when {
+                busy || loop.state.value.phase == LoopPhase.RUNNING -> liveStep.setText("Ein Auftrag läuft bereits.")
+                project == null -> liveStep.setText("Zuerst ein Repository im Chat oder GitHub Workspace öffnen.")
+                else -> {
+                    beginWorkflow()
+                    loop.startSteps(listOf(DotStep(title, build(project).removePrefix("shell: "))), ::onAgentLog)
+                }
+            }
+        }
+        add(liveContent, action("Branch und Änderungen anzeigen") {
+            liveAction("Git-Branch und Diff", GitHubWorkspace::liveDiffCommand)
+        })
+        add(liveContent, action("Projekttests starten") {
+            liveAction("Projekttests", GitHubWorkspace::testCommand)
+        })
+        add(liveContent, action("Nach aktuellem Schritt stoppen") {
+            if (loop.state.value.phase == LoopPhase.RUNNING) loop.stop(::onAgentLog)
+            else liveStep.setText("Kein Terminalauftrag läuft.")
+        })
+        val consolePane = ScrollView(activity).apply { background = surface() }
+        consolePane.addView(liveOutput)
+        add(livePage, label("KONSOLE · TESTAUSGABE", 12f, cobalt, true))
+        add(livePage, consolePane, 0, 1f)
         fun <T> request(task: () -> T, done: (T) -> Unit) {
             if (busy) return
             busy = true
@@ -489,8 +566,47 @@ object DotChatHost {
                 }
             }
         }
+        val memory = activity.getSharedPreferences("dot_projects_v1", Context.MODE_PRIVATE)
+        val recent = column()
+        add(homeContent, recent)
+        fun rememberedProjects() = memory.getString("recent", "").orEmpty().split('\n')
+            .filter { GitHubWorkspace.normalize(it) == it && it.isNotBlank() }
+        fun taskKey(name: String) = "task/" + name.lowercase(java.util.Locale.ROOT)
+        fun resumeRemembered(name: String) {
+            if (busy || loop.state.value.phase == LoopPhase.RUNNING) {
+                message("Bitte den laufenden Auftrag zuerst abschließen.")
+                show(chatPage, chat)
+                return
+            }
+            prepare("Lade Repository $name")
+            run.performClick()
+        }
+        fun renderRecent() {
+            recent.removeAllViews()
+            val names = rememberedProjects()
+            if (names.isEmpty()) return
+            add(recent, label("Zuletzt bearbeitet", 17f, white, true))
+            for (name in names) {
+                add(recent, action(name) { resumeRemembered(name) }, 48)
+                val task = memory.getString(taskKey(name), null)
+                if (task != null) add(recent, label(task, 13f, muted))
+            }
+        }
+        renderRecent()
         fun displayProject(p: GitHubProject) {
+            val previous = rememberedProjects()
+            val ordered = listOf(p.fullName) + previous.filterNot { it.equals(p.fullName, true) }
+            val edit = memory.edit().putString("recent", ordered.take(12).joinToString("\n"))
+            ordered.drop(12).forEach { edit.remove(taskKey(it)) }
+            edit.apply()
+            renderRecent()
+            chatHeading.text = "DOT Chat · " + p.fullName.substringAfter('/')
+            projectNode.text = p.fullName.substringAfter('/')
+            diffDetails.text = "Noch kein Git-Diff geladen."
+            diffDetails.visibility = View.VISIBLE
+            diffToggle.visibility = View.GONE
             selected = p
+            liveProject.text = p.fullName + " · Standardbranch " + p.defaultBranch
             sourceReview = null
             proposedPatch = null
             repoField.setText(p.fullName)
@@ -674,6 +790,14 @@ object DotChatHost {
         // Optional model planning shares the session-only gateway settings.
         var plannerEndpoint: String? = null
         var plannerModel: String? = null
+        val maintenancePrefs = TermuxMaintenance.preferences(activity)
+        fun checkMaintenance() {
+            TermuxMaintenance.check(activity.applicationContext) { result ->
+                maintenancePrefs.edit().putString("result", result).apply()
+                activity.runOnUiThread { if (container.isAttachedToWindow && !activity.isDestroyed) message(result) }
+            }
+        }
+        checkMaintenance()
         agentSettings.setOnClickListener {
             val settingsContent = column()
             val gateway = field("HTTPS-Modell-Gateway")
@@ -692,6 +816,13 @@ object DotChatHost {
             add(settingsContent, model, 52)
             add(settingsContent, key, 52)
             add(settingsContent, enable)
+            val maintenance = CheckBox(activity).apply {
+                text = "Beim Öffnen wöchentlich Termux-Pakete aktualisieren und Paketcache bereinigen"
+                setTextColor(white)
+                isChecked = maintenancePrefs.getBoolean("enabled", false)
+            }
+            add(settingsContent, maintenance)
+            maintenancePrefs.getString("result", null)?.let { add(settingsContent, label(it, 13f, muted)) }
             val settingsScroll = ScrollView(activity).apply { addView(settingsContent) }
             android.app.AlertDialog.Builder(activity)
                 .setTitle("DOT Agent konfigurieren")
@@ -703,6 +834,8 @@ object DotChatHost {
                     if (enable.isChecked && (endpoint == null || model.text.toString().isBlank())) {
                         message("KI-Planer nicht aktiviert: gültiges HTTPS-Gateway und Modell erforderlich.")
                     } else {
+                        maintenancePrefs.edit().putBoolean("enabled", maintenance.isChecked).apply()
+                        checkMaintenance()
                         gatewayField.setText(gateway.text)
                         modelField.setText(model.text)
                         modelKeyField.setText(key.text)
@@ -761,12 +894,30 @@ object DotChatHost {
             if (name == null) return current ?: error("Repository angeben, z. B. Lade Repository owner/name.")
             val full = GitHubWorkspace.normalize(name)
             if (full != null) return GitHubWorkspace.load(full, token)
+            if (current != null && current.fullName.substringAfter('/').equals(name, true)) return current
+            val remembered = rememberedProjects().filter { it.substringAfter('/').equals(name, true) }
+            if (remembered.size == 1) return GitHubWorkspace.load(remembered.single(), token)
             val matches = GitHubWorkspace.list(token).filter { it.fullName.substringAfter('/').equals(name, true) }
             require(matches.size == 1) { if (matches.isEmpty()) "Projekt nicht gefunden. owner/name eingeben." else "Mehrere Projekte mit diesem Namen. owner/name eingeben." }
             return matches.first()
         }
 
         extraIntent = route@ { command ->
+            if (DotToolCatalog.resolve(command) != null || DotCommandPlanner.plan(command) != null) return@route false
+            if (command.trimEnd('.', '!').equals("Teste die Änderung", true)) {
+                show(livePage, live)
+                liveAction("Projekttests", GitHubWorkspace::testCommand)
+                return@route true
+            }
+            val resume = Regex("""(?:weiter mit|arbeite weiter an|setze die arbeit fort an)\s+(.+)""", RegexOption.IGNORE_CASE)
+                .matchEntire(command.trim().trimEnd('.', '!'))
+            if (resume != null) {
+                val query = resume.groupValues[1].trim()
+                val matches = rememberedProjects().filter { it.equals(query, true) || it.substringAfter('/').equals(query, true) }
+                if (matches.size == 1) resumeRemembered(matches.first())
+                else message(if (matches.isEmpty()) "Kein gespeichertes Projekt gefunden. Lade Repository owner/name." else "Mehrere Treffer. Gib owner/name an.")
+                return@route true
+            }
             val intent = DotProjectIntent.parse(command)
             if (intent != null) {
                 val token = tokenField.text.toString().trim()
@@ -781,12 +932,62 @@ object DotChatHost {
                 } else {
                     chatRequest("GitHub-Projekt laden", {
                         val p = resolveProject(intent.name, current, token)
-                        val analysis = if (intent.operation == ProjectOperation.ANALYZE) GitHubWorkspace.analyze(p, token) else null
+                        val analysis = if (intent.operation in setOf(ProjectOperation.ANALYZE, ProjectOperation.ADVISE)) GitHubWorkspace.analyze(p, token) else null
                         p to analysis
                     }) { (p, analysis) ->
                         displayProject(p)
                         when (intent.operation) {
-                            ProjectOperation.OPEN -> message("Repository geladen: " + p.fullName + "\nBranch: " + p.defaultBranch + "\nSprache: " + p.language + "\nAuftrag: Analysiere Projekt")
+                            ProjectOperation.WORKSPACE -> {
+                                message("Projekt zur Weiterentwicklung ausgewählt: " + p.fullName)
+                                externalWorkflowStatus = null
+                                val git = DotStep("Git bereitstellen", "command -v git >/dev/null || { command -v pkg >/dev/null && pkg install -y git; }")
+                                loop.startSteps(listOf(git, DotStep("Lokale Projektkopie öffnen", GitHubWorkspace.ensureCheckout(p))), ::onAgentLog)
+                            }
+                            ProjectOperation.ADVISE -> {
+                                message(analysis.orEmpty())
+                                externalWorkflowStatus = null
+                                loop.startSteps(listOf(DotStep("Lokale Projektkopie öffnen", GitHubWorkspace.ensureCheckout(p))), ::onAgentLog)
+                            }
+                            ProjectOperation.DEVELOP -> {
+                                val savedTask = SecretRedactor.redact(intent.task.orEmpty()).take(1000)
+                                memory.edit().putString(taskKey(p.fullName), savedTask).apply()
+                                renderRecent()
+                                val gateway = gatewayField.text.toString().trim()
+                                val model = modelField.text.toString().trim()
+                                val key = modelKeyField.text.toString().trim()
+                                val endpoint = runCatching { CodeReviewClient.endpoint(gateway) }.getOrNull()
+                                if (endpoint == null || model.isBlank()) {
+                                    message("Für Codeänderungen im GitHub Workspace ein HTTPS-Modell-Gateway und Modell eintragen.")
+                                } else {
+                                    android.app.AlertDialog.Builder(activity)
+                                        .setTitle("Entwicklungsauftrag für " + p.fullName)
+                                        .setMessage("Quelltext-Stichprobe und Auftrag an $endpoint ($model) senden und den geprüften Patch lokal auf einem neuen DOT-Branch anwenden? Anbietergebühren sind möglich.")
+                                        .setNegativeButton("Abbrechen", null)
+                                        .setPositiveButton("Auftrag starten") { _, _ ->
+                                            chatRequest("Codeänderung vorbereiten", {
+                                                val review = GitHubWorkspace.sourceReview(p, token)
+                                                val patch = CodeReviewClient.proposePatch(review, intent.task.orEmpty(), gateway, model, key)
+                                                listOf(
+                                                    DotStep("Projekt öffnen", GitHubWorkspace.ensureCheckout(p)),
+                                                    DotStep("Arbeitsbranch erstellen", GitHubWorkspace.branchCommand(p).removePrefix("shell: ")),
+                                                    DotStep("Patch prüfen und anwenden", GitHubWorkspace.patchCommand(p, review, patch, true).removePrefix("shell: ")),
+                                                    DotStep("Git-Branch und Diff", GitHubWorkspace.liveDiffCommand(p))
+                                                )
+                                            }) { steps ->
+                                                externalWorkflowStatus = null
+                                                loop.startSteps(steps, ::onAgentLog)
+                                            }
+                                        }.show()
+                                }
+                            }
+                            ProjectOperation.OPEN -> {
+                                memory.getString(taskKey(p.fullName), null)?.let { draft ->
+                                    input.setText(draft)
+                                    input.setSelection(input.length())
+                                    message("Letzter Entwicklungsauftrag als Entwurf geladen.")
+                                }
+                                message("Repository geladen: " + p.fullName + "\nBranch: " + p.defaultBranch + "\nSprache: " + p.language + "\nAuftrag: Analysiere Projekt")
+                            }
                             ProjectOperation.ANALYZE -> {
                                 report.text = SecretRedactor.redact(analysis.orEmpty())
                                 message(analysis.orEmpty())
@@ -806,7 +1007,6 @@ object DotChatHost {
                 }
                 return@route true
             }
-            if (DotToolCatalog.resolve(command) != null || DotCommandPlanner.plan(command) != null) return@route false
             val endpoint = plannerEndpoint ?: return@route false
             val gateway = gatewayField.text.toString().trim()
             val model = modelField.text.toString().trim()
@@ -848,6 +1048,6 @@ object DotChatHost {
             override fun onViewDetachedFromWindow(view: View) { loop.close(); tokenField.text.clear(); modelKeyField.text.clear(); executor.shutdownNow() }
         })
         // Keep the real terminal visible during first-run bootstrap.
-        select(shell)
+        home.performClick()
     }
 }

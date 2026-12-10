@@ -62,7 +62,14 @@ def type_command(command):
 
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
-find(text("QUANTUM NEXUS"))
+def capture_screen(name):
+    target = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "quantum-diagnostics"
+    target.mkdir(parents=True, exist_ok=True)
+    (target / (name + ".png")).write_bytes(subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=15))
+
+find(text("NEURAL ATLAS"))
+find(text("Projekt öffnen"))
+capture_screen("01-neural-atlas")
 tap(rid("orbit_chat"))
 find(text("Auftrag eingeben …"))
 tap(lambda a: a.get("text", "").endswith("Tools"))
@@ -94,12 +101,38 @@ failed = find(lambda a: "[ERR]" in a.get("text", "") and "[STEP 2/3]" in a.get("
 assert "[STEP 3/3]" not in failed["text"]
 assert "Exit-Code 1" in failed["text"]
 
+# Inspect the actual Android runtime and the app UID from Termux.
+type_command("Analysiere mein Handy")
+find(contains("2/2 bestätigt"), timeout=90)
+find(lambda a: "[OUT]" in a.get("text", "") and "uid=" in a.get("text", ""))
+
 # Public read-only live GitHub API operation from the same chat.
 type_command("Lade Repository octocat/Hello-World")
 find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
+
+tap(lambda a: a.get("content-desc") == "Live-Entwicklung")
+find(text("Studio Split"))
+find(contains("octocat/Hello-World · Standardbranch"))
+find(text("CODE · GIT-DIFF"))
+find(text("KONSOLE · TESTAUSGABE"))
+tap(lambda a: a.get("content-desc") == "Neural Atlas öffnen")
+find(text("Hello-World"))
+tap(text("Tests"))
+find(text("Studio Split"))
+find(text("KONSOLE · TESTAUSGABE"))
+capture_screen("02-studio-split")
 
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))
 tap(rid("orbit_sessions"))
 find(text("SITZUNGEN"))
+adb("shell", "am", "force-stop", "com.termux")
+adb("shell", "am", "start", "-W", "-n", "com.termux/.app.TermuxActivity")
+find(text("Zuletzt bearbeitet"))
+tap(text("octocat/Hello-World"))
+find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
+type_command("lade jetzt mein Github Repositery Projekt Hello-World zum weiterentwickeln")
+find(contains("2/2 bestätigt"), timeout=360)
+tap(lambda a: a.get("content-desc") == "Live-Entwicklung")
+find(contains("octocat/Hello-World · Standardbranch"))
 print("Quantum Nexus real shell, failure gate, collapsible workflow, GitHub load and navigation passed")

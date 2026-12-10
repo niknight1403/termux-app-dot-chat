@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GitHubWorkspaceTest {
+    @Test fun germanDevelopmentWorkspaceRequest() {
+        assertEquals(DotProjectIntent(ProjectOperation.WORKSPACE, "Agentforge2"),
+            DotProjectIntent.parse("lade jetzt mein Github Repositery Projekt Agentforge2 zum weiterentwickeln"))
+        assertNull(DotProjectIntent.parse("lade jetzt mein Github Repositery Projekt a;false zum weiterentwickeln"))
+    }
+
+    @Test fun combinedChatRequestKeepsRepositoryAndTask() {
+        val open = "Lade mein Github Repositery Projekt Agentforge2 und "
+        assertEquals(DotProjectIntent(ProjectOperation.ADVISE, "Agentforge2"),
+            DotProjectIntent.parse(open + "gebe mir Tips zum weiterentwickeln"))
+        val task = "ergänze eine Suche und zeige die Trefferzahl"
+        assertEquals(DotProjectIntent(ProjectOperation.DEVELOP, "Agentforge2", task),
+            DotProjectIntent.parse(open + task))
+    }
+
     @Test fun acceptsOnlyValidGitHubNames() {
         assertEquals("owner/repo", GitHubWorkspace.normalize("https://github.com/owner/repo.git"))
         assertNull(GitHubWorkspace.normalize("owner/.."))

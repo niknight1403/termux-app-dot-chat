@@ -62,6 +62,7 @@ class AutonomousAgentLoop(
 
     fun start(goal: String, onLog: (String) -> Unit) {
         if (currentJob?.isActive == true) return
+        _state.value = AgentLoopState(step = 0, maxSteps = 0)
         val steps = DotToolCatalog.resolve(goal)
         if (steps != null) {
             startSteps(steps, onLog)

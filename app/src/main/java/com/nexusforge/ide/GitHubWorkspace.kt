@@ -124,6 +124,13 @@ object GitHubWorkspace {
         else "git clone 'https://github.com/$name.git' \"$dest\""
         return "shell: mkdir -p \"\$HOME/dot-projects/" + name.substringBefore('/') + "\" && " + clone
     }
+    fun ensureCheckout(p: GitHubProject): String {
+        val dest = destination(p.fullName)
+        val clone = cloneCommand(p).removePrefix("shell: ")
+        return """if [ -d "$dest/.git" ]; then case "$(git -C "$dest" remote get-url origin)" in """ +
+            """'https://github.com/${p.fullName}'|'https://github.com/${p.fullName}.git'|'git@github.com:${p.fullName}.git') true ;; *) echo 'Abweichendes origin'; false ;; esac; else $clone; fi"""
+    }
+
     fun statusCommand(name: String): String {
         val dest = destination(name)
         return "shell: git -C \"$dest\" status --short --branch && git -C \"$dest\" log -5 --oneline"
@@ -151,6 +158,20 @@ object GitHubWorkspace {
     fun diffCommand(name: String): String {
         val dest = destination(name)
         return "shell: git -C \"$dest\" status --short && git -C \"$dest\" diff --stat && git -C \"$dest\" diff --cached --stat && git -C \"$dest\" diff --check && git -C \"$dest\" diff --cached --check"
+    }
+
+    fun liveDiffCommand(p: GitHubProject): String {
+        val dest = destination(p.fullName)
+        return """git -C "$dest" status --short --branch && git -C "$dest" --no-pager diff HEAD"""
+    }
+
+    fun testCommand(p: GitHubProject): String {
+        val dest = destination(p.fullName)
+        return """(cd "$dest" && git status --short --branch && """ +
+            """if [ -f gradlew ]; then sh ./gradlew test; """ +
+            """elif [ -f package.json ] && command -v node >/dev/null && node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then npm test; """ +
+            """elif [ -f pytest.ini ] || { [ -d tests ] && [ -f pyproject.toml ]; }; then python -m pytest; """ +
+            """else echo 'Kein unterstützter Testauftrag gefunden.' >&2; false; fi)"""
     }
 
     fun fullDiffCommand(name: String): String {

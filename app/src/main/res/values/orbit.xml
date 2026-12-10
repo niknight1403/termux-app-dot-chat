@@ -1,8 +1,0 @@
-<resources>
-    <color name="orbit_black">#050509</color>
-    <color name="orbit_panel">#11111B</color>
-    <color name="orbit_cyan">#51E7ED</color>
-    <color name="orbit_violet">#BD9AFF</color>
-    <color name="orbit_text">#F3F0FB</color>
-    <color name="orbit_message">#302040</color>
-</resources>
