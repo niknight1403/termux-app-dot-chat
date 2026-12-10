@@ -98,6 +98,14 @@ assert "Exit-Code 1" in failed["text"]
 type_command("Lade Repository octocat/Hello-World")
 find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
 
+tap(lambda a: a.get("content-desc") == "Live-Entwicklung")
+find(text("Live-Entwicklung"))
+find(contains("octocat/Hello-World · Standardbranch"))
+find(text("Branch und Änderungen anzeigen"))
+find(text("Projekttests starten"))
+tap(text("Nach aktuellem Schritt stoppen"))
+find(text("Kein Terminalauftrag läuft."))
+
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))
 tap(rid("orbit_sessions"))
