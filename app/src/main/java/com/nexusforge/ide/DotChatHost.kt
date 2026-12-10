@@ -566,7 +566,41 @@ object DotChatHost {
                 }
             }
         }
+        val memory = activity.getSharedPreferences("dot_projects_v1", Context.MODE_PRIVATE)
+        val recent = column()
+        add(homeContent, recent)
+        fun rememberedProjects() = memory.getString("recent", "").orEmpty().split('\n')
+            .filter { GitHubWorkspace.normalize(it) == it && it.isNotBlank() }
+        fun taskKey(name: String) = "task/" + name.lowercase(java.util.Locale.ROOT)
+        fun resumeRemembered(name: String) {
+            if (busy || loop.state.value.phase == LoopPhase.RUNNING) {
+                message("Bitte den laufenden Auftrag zuerst abschließen.")
+                show(chatPage, chat)
+                return
+            }
+            prepare("Lade Repository $name")
+            run.performClick()
+        }
+        fun renderRecent() {
+            recent.removeAllViews()
+            val names = rememberedProjects()
+            if (names.isEmpty()) return
+            add(recent, label("Zuletzt bearbeitet", 17f, white, true))
+            for (name in names) {
+                add(recent, action(name) { resumeRemembered(name) }, 48)
+                val task = memory.getString(taskKey(name), null)
+                if (task != null) add(recent, label(task, 13f, muted))
+            }
+        }
+        renderRecent()
         fun displayProject(p: GitHubProject) {
+            val previous = rememberedProjects()
+            val ordered = listOf(p.fullName) + previous.filterNot { it.equals(p.fullName, true) }
+            val edit = memory.edit().putString("recent", ordered.take(12).joinToString("\n"))
+            ordered.drop(12).forEach { edit.remove(taskKey(it)) }
+            edit.apply()
+            renderRecent()
+            chatHeading.text = "DOT Chat · " + p.fullName.substringAfter('/')
             projectNode.text = p.fullName.substringAfter('/')
             diffDetails.text = "Noch kein Git-Diff geladen."
             diffDetails.visibility = View.VISIBLE
@@ -872,6 +906,15 @@ object DotChatHost {
                 liveAction("Projekttests", GitHubWorkspace::testCommand)
                 return@route true
             }
+            val resume = Regex("""(?:weiter mit|arbeite weiter an|setze die arbeit fort an)\s+(.+)""", RegexOption.IGNORE_CASE)
+                .matchEntire(command.trim().trimEnd('.', '!'))
+            if (resume != null) {
+                val query = resume.groupValues[1].trim()
+                val matches = rememberedProjects().filter { it.equals(query, true) || it.substringAfter('/').equals(query, true) }
+                if (matches.size == 1) resumeRemembered(matches.first())
+                else message(if (matches.isEmpty()) "Kein gespeichertes Projekt gefunden. Lade Repository owner/name." else "Mehrere Treffer. Gib owner/name an.")
+                return@route true
+            }
             val intent = DotProjectIntent.parse(command)
             if (intent != null) {
                 val token = tokenField.text.toString().trim()
@@ -897,6 +940,9 @@ object DotChatHost {
                                 loop.startSteps(listOf(DotStep("Lokale Projektkopie öffnen", GitHubWorkspace.ensureCheckout(p))), ::onAgentLog)
                             }
                             ProjectOperation.DEVELOP -> {
+                                val savedTask = SecretRedactor.redact(intent.task.orEmpty()).take(1000)
+                                memory.edit().putString(taskKey(p.fullName), savedTask).apply()
+                                renderRecent()
                                 val gateway = gatewayField.text.toString().trim()
                                 val model = modelField.text.toString().trim()
                                 val key = modelKeyField.text.toString().trim()
@@ -925,7 +971,14 @@ object DotChatHost {
                                         }.show()
                                 }
                             }
-                            ProjectOperation.OPEN -> message("Repository geladen: " + p.fullName + "\nBranch: " + p.defaultBranch + "\nSprache: " + p.language + "\nAuftrag: Analysiere Projekt")
+                            ProjectOperation.OPEN -> {
+                                memory.getString(taskKey(p.fullName), null)?.let { draft ->
+                                    input.setText(draft)
+                                    input.setSelection(input.length())
+                                    message("Letzter Entwicklungsauftrag als Entwurf geladen.")
+                                }
+                                message("Repository geladen: " + p.fullName + "\nBranch: " + p.defaultBranch + "\nSprache: " + p.language + "\nAuftrag: Analysiere Projekt")
+                            }
                             ProjectOperation.ANALYZE -> {
                                 report.text = SecretRedactor.redact(analysis.orEmpty())
                                 message(analysis.orEmpty())
