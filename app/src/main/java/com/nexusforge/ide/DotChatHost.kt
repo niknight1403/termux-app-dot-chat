@@ -11,10 +11,10 @@ import com.termux.R
 import com.termux.app.TermuxActivity
 import kotlin.math.*
 
-private val ink = Color.rgb(5, 17, 22)
-private val panel = Color.rgb(16, 37, 46)
-private val cyan = Color.rgb(77, 243, 211)
-private val cobalt = Color.rgb(111, 161, 255)
+private val ink = Color.rgb(8, 22, 28)
+private val panel = Color.rgb(16, 38, 47)
+private val cyan = Color.rgb(116, 232, 207)
+private val cobalt = Color.rgb(140, 184, 255)
 private val white = Color.rgb(234, 247, 255)
 private val muted = Color.rgb(133, 169, 190)
 
@@ -54,12 +54,10 @@ object DotChatHost {
         val bridge = TermuxSessionBridge(activity)
         val loop = AutonomousAgentLoop(bridge)
         fun dp(n: Int) = (n * activity.resources.displayMetrics.density + .5f).toInt()
-        fun surface(active: Boolean = false, accent: Int = cyan) = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            if (active) intArrayOf(0xff123e5a.toInt(), 0xff10152e.toInt()) else intArrayOf(panel, ink)
-        ).apply {
-            cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), if (active) accent else 0xff16435a.toInt())
+        fun surface(active: Boolean = false, accent: Int = cyan) = GradientDrawable().apply {
+            setColor(if (active) Color.rgb(26, 57, 64) else panel)
+            cornerRadius = dp(8).toFloat()
+            setStroke(dp(1), if (active) accent else Color.rgb(42, 64, 74))
         }
         fun label(value: String, size: Float = 14f, color: Int = white, bold: Boolean = false) =
             TextView(activity).apply {
@@ -67,8 +65,8 @@ object DotChatHost {
                 if (bold) typeface = Typeface.DEFAULT_BOLD
             }
         fun action(value: String, click: () -> Unit) = Button(activity).apply {
-            text = value; isAllCaps = false; textSize = 12f
-            setTextColor(cyan); background = surface()
+            text = value; isAllCaps = false; textSize = 14f
+            setTextColor(white); background = surface()
             minHeight = dp(44); minimumHeight = dp(44)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setOnClickListener { click() }
@@ -86,18 +84,18 @@ object DotChatHost {
         root.setBackgroundColor(ink)
         activity.window.statusBarColor = ink
         activity.window.navigationBarColor = ink
-        nav.setBackgroundColor(ink)
+        nav.setBackgroundColor(panel)
         nav.setPadding(dp(5), dp(6), dp(5), dp(6))
-        val tools = Button(activity).apply { text = "◇\nTools" }
-        sessions.text = "▤\nSitzungen"
-        shell.text = "›_\nShell"
-        chat.text = "◉\nDOT Chat"
+        val tools = Button(activity).apply { text = "Tools" }
+        sessions.text = "Sitzungen"
+        shell.text = "Shell"
+        chat.text = "Chat"
         nav.addView(tools, LinearLayout.LayoutParams(0, dp(54), 1f))
-        val projects = Button(activity).apply { text = "⌘\nGitHub" }
+        val projects = Button(activity).apply { text = "GitHub" }
         nav.addView(projects, LinearLayout.LayoutParams(0, dp(54), 1f))
-        val live = Button(activity).apply { text = "◉\nLive"; contentDescription = "Live-Entwicklung" }
+        val live = Button(activity).apply { text = "Studio"; contentDescription = "Live-Entwicklung" }
         nav.addView(live, LinearLayout.LayoutParams(0, dp(54), 1f))
-        val buttons = listOf(sessions, shell, chat, tools, projects, live)
+        val buttons = listOf(shell, chat, tools, projects, live)
         val sessionDrawer = activity.findViewById<LinearLayout>(R.id.left_drawer)
         sessionDrawer.setBackgroundColor(panel)
         sessionDrawer.setPadding(dp(8), dp(10), dp(8), dp(10))
@@ -108,9 +106,9 @@ object DotChatHost {
             for (button in buttons) {
                 button.isSelected = button == active
                 button.isAllCaps = false
-                button.textSize = 11f
+                button.textSize = 13f
                 button.setTextColor(if (button == active) cyan else muted)
-                button.background = surface(button == active)
+                button.background = if (button == active) surface(true) else android.graphics.drawable.ColorDrawable(panel)
                 button.layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f).apply {
                     marginStart = dp(3); marginEnd = dp(3)
                 }
@@ -124,13 +122,19 @@ object DotChatHost {
             setBackgroundColor(ink)
         }
         val titleBlock = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val title = label("Termux DOT Chat", 18f, white, true)
+        val title = label("DOT Workspace", 18f, white, true)
         val subtitle = label("NEURAL ATLAS", 11f, cyan, true)
         titleBlock.addView(title); titleBlock.addView(subtitle)
-        val home = action("◈") {}
+        val home = action("Atlas") {}
         home.contentDescription = "Neural Atlas öffnen"
-        header.addView(home, LinearLayout.LayoutParams(dp(46), dp(44)))
+        header.addView(home, LinearLayout.LayoutParams(dp(64), dp(48)))
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+        nav.removeView(sessions)
+        sessions.isAllCaps = false
+        sessions.textSize = 12f
+        sessions.setTextColor(muted)
+        sessions.background = surface()
+        header.addView(sessions, LinearLayout.LayoutParams(dp(82), dp(48)))
         header.addView(action("⚙") { activity.findViewById<View>(R.id.settings_button).performClick() }.apply {
             contentDescription = "Einstellungen"
         }, LinearLayout.LayoutParams(dp(46), dp(44)))
@@ -224,7 +228,8 @@ object DotChatHost {
         val codeNode = atlasNode("Code") { show(livePage, live) }
         val testNode = atlasNode("Tests") { show(livePage, live) }
         add(homeContent, label("Neural Atlas", 24f, white, true))
-        add(homeContent, atlas, 212)
+        atlas.background = surface()
+        add(homeContent, atlas, 252)
         val status = label("Lokale Android-Umgebung", 13f, cyan, true)
         add(homeContent, status)
         add(homeContent, action("Termux-Shell öffnen") { showShell() }, 48)
@@ -234,9 +239,9 @@ object DotChatHost {
         }
 
         val chatHeading = label("DOT Chat", 24f, white, true)
-        val chatCore = action("Neural Atlas öffnen") { home.performClick() }
+
         add(chatPage, chatHeading)
-        add(chatPage, chatCore, 44)
+
         val chatStatus = label("Natürlichsprachige Befehle · lokal bereit", 12f, muted)
         add(chatPage, chatStatus)
         val agentSettings = action("Agent-Einstellungen") {}
@@ -353,7 +358,7 @@ object DotChatHost {
         fun adaptChatHeight() {
             val compact = input.hasFocus() || (chatPage.height > 0 && chatPage.height < dp(480))
             val visibility = if (compact) View.GONE else View.VISIBLE
-            for (view in listOf(chatHeading, chatCore, chatStatus, agentSettings)) {
+            for (view in listOf(chatHeading, chatStatus, agentSettings)) {
                 if (view.visibility != visibility) view.visibility = visibility
             }
         }
@@ -380,7 +385,19 @@ object DotChatHost {
             activity.runOnUiThread {
                 if (loop.state.value.lastSummary == "Git-Branch und Diff" && line.startsWith("[OUT]")) {
                     diffDetails.visibility = View.VISIBLE
-                    diffDetails.text = line.removePrefix("[OUT]").trim()
+                    val diff = android.text.SpannableStringBuilder()
+                    for (row in line.removePrefix("[OUT]").trim().lines()) {
+                        val start = diff.length
+                        diff.append(row).append('\n')
+                        val tint = when {
+                            row.startsWith("+") -> cyan
+                            row.startsWith("-") -> Color.rgb(255, 164, 166)
+                            row.startsWith("@@") -> cobalt
+                            else -> muted
+                        }
+                        diff.setSpan(android.text.style.ForegroundColorSpan(tint), start, diff.length, 0)
+                    }
+                    diffDetails.text = diff
                     diffToggle.visibility = View.VISIBLE
                 }
                 if (line.startsWith("[LIVE]")) {
@@ -969,6 +986,6 @@ object DotChatHost {
             override fun onViewDetachedFromWindow(view: View) { loop.close(); tokenField.text.clear(); modelKeyField.text.clear(); executor.shutdownNow() }
         })
         // Keep the real terminal visible during first-run bootstrap.
-        select(shell)
+        home.performClick()
     }
 }

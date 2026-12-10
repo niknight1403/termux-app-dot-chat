@@ -1,0 +1,7 @@
+<resources>
+    <color name="atlas_canvas">#08161C</color>
+    <color name="atlas_surface">#10262F</color>
+    <color name="atlas_mint">#74E8CF</color>
+    <color name="studio_blue">#8CB8FF</color>
+    <color name="atlas_text">#EBF4F7</color>
+</resources>

@@ -62,7 +62,14 @@ def type_command(command):
 
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
+def capture_screen(name):
+    target = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "quantum-diagnostics"
+    target.mkdir(parents=True, exist_ok=True)
+    (target / (name + ".png")).write_bytes(subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=15))
+
 find(text("NEURAL ATLAS"))
+find(text("Projekt öffnen"))
+capture_screen("01-neural-atlas")
 tap(rid("orbit_chat"))
 find(text("Auftrag eingeben …"))
 tap(lambda a: a.get("text", "").endswith("Tools"))
@@ -113,6 +120,7 @@ find(text("Hello-World"))
 tap(text("Tests"))
 find(text("Studio Split"))
 find(text("KONSOLE · TESTAUSGABE"))
+capture_screen("02-studio-split")
 
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))
