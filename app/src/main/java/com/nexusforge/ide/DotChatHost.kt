@@ -307,7 +307,7 @@ object DotChatHost {
             val status = externalWorkflowStatus ?: when (state.phase) {
                 LoopPhase.RUNNING -> "Läuft ${state.step}/${state.maxSteps}"
                 LoopPhase.COMPLETED -> "${state.maxSteps}/${state.maxSteps} bestätigt"
-                LoopPhase.ERROR -> "Fehler · ${state.step}/${state.maxSteps}"
+                LoopPhase.ERROR -> if (state.maxSteps == 0) "Fehler" else "Fehler · ${state.step}/${state.maxSteps}"
                 LoopPhase.IDLE -> "Bereit / gestoppt"
             }
             workflowToggle.text = "$icon Live-Workflow · $status"
@@ -894,6 +894,9 @@ object DotChatHost {
             if (name == null) return current ?: error("Repository angeben, z. B. Lade Repository owner/name.")
             val full = GitHubWorkspace.normalize(name)
             if (full != null) return GitHubWorkspace.load(full, token)
+            if (current != null && current.fullName.substringAfter('/').equals(name, true)) return current
+            val remembered = rememberedProjects().filter { it.substringAfter('/').equals(name, true) }
+            if (remembered.size == 1) return GitHubWorkspace.load(remembered.single(), token)
             val matches = GitHubWorkspace.list(token).filter { it.fullName.substringAfter('/').equals(name, true) }
             require(matches.size == 1) { if (matches.isEmpty()) "Projekt nicht gefunden. owner/name eingeben." else "Mehrere Projekte mit diesem Namen. owner/name eingeben." }
             return matches.first()
@@ -934,6 +937,12 @@ object DotChatHost {
                     }) { (p, analysis) ->
                         displayProject(p)
                         when (intent.operation) {
+                            ProjectOperation.WORKSPACE -> {
+                                message("Projekt zur Weiterentwicklung ausgewählt: " + p.fullName)
+                                externalWorkflowStatus = null
+                                val git = DotStep("Git bereitstellen", "command -v git >/dev/null || { command -v pkg >/dev/null && pkg install -y git; }")
+                                loop.startSteps(listOf(git, DotStep("Lokale Projektkopie öffnen", GitHubWorkspace.ensureCheckout(p))), ::onAgentLog)
+                            }
                             ProjectOperation.ADVISE -> {
                                 message(analysis.orEmpty())
                                 externalWorkflowStatus = null

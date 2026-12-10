@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GitHubWorkspaceTest {
+    @Test fun germanDevelopmentWorkspaceRequest() {
+        assertEquals(DotProjectIntent(ProjectOperation.WORKSPACE, "Agentforge2"),
+            DotProjectIntent.parse("lade jetzt mein Github Repositery Projekt Agentforge2 zum weiterentwickeln"))
+        assertNull(DotProjectIntent.parse("lade jetzt mein Github Repositery Projekt a;false zum weiterentwickeln"))
+    }
+
     @Test fun combinedChatRequestKeepsRepositoryAndTask() {
         val open = "Lade mein Github Repositery Projekt Agentforge2 und "
         assertEquals(DotProjectIntent(ProjectOperation.ADVISE, "Agentforge2"),
