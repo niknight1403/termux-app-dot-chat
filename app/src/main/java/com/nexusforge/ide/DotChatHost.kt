@@ -124,7 +124,9 @@ object DotChatHost {
         nav.addView(tools, LinearLayout.LayoutParams(0, dp(54), 1f))
         val projects = Button(activity).apply { text = "⌘\nGitHub" }
         nav.addView(projects, LinearLayout.LayoutParams(0, dp(54), 1f))
-        val buttons = listOf(sessions, shell, chat, tools, projects)
+        val live = Button(activity).apply { text = "◉\nLive"; contentDescription = "Live-Entwicklung" }
+        nav.addView(live, LinearLayout.LayoutParams(0, dp(54), 1f))
+        val buttons = listOf(sessions, shell, chat, tools, projects, live)
         val sessionDrawer = activity.findViewById<LinearLayout>(R.id.left_drawer)
         sessionDrawer.setBackgroundColor(panel)
         sessionDrawer.setPadding(dp(8), dp(10), dp(8), dp(10))
@@ -167,6 +169,8 @@ object DotChatHost {
         val chatPage = column().apply { isFocusableInTouchMode = true }
         val toolsPage = column()
         val projectsPage = column()
+        val livePage = column()
+        container.addView(livePage, FrameLayout.LayoutParams(-1, -1))
         container.addView(dashboard, FrameLayout.LayoutParams(-1, -1))
         container.addView(chatPage, FrameLayout.LayoutParams(-1, -1))
         container.addView(toolsPage, FrameLayout.LayoutParams(-1, -1))
@@ -191,7 +195,7 @@ object DotChatHost {
         fun show(page: LinearLayout, button: Button) {
             activePage = page
             drawer.closeDrawers()
-            for (p in listOf(dashboard, chatPage, toolsPage, projectsPage)) p.visibility = if (p == page) View.VISIBLE else View.GONE
+            for (p in listOf(dashboard, chatPage, toolsPage, projectsPage, livePage)) p.visibility = if (p == page) View.VISIBLE else View.GONE
             container.visibility = View.VISIBLE
             overlayMode(true)
             select(button)
@@ -215,7 +219,7 @@ object DotChatHost {
         drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
             override fun onDrawerOpened(drawerView: View) { select(sessions) }
             override fun onDrawerClosed(drawerView: View) {
-                select(when (activePage) { toolsPage -> tools; projectsPage -> projects; chatPage, dashboard -> chat; else -> shell })
+                select(when (activePage) { livePage -> live; toolsPage -> tools; projectsPage -> projects; chatPage, dashboard -> chat; else -> shell })
             }
         })
         chat.setOnClickListener { show(chatPage, chat) }
@@ -268,6 +272,30 @@ object DotChatHost {
         var workflowOpen = false
         var liveTail = ""
         var externalWorkflowStatus: String? = null
+        val liveScroll = ScrollView(activity)
+        val liveContent = column()
+        liveScroll.addView(liveContent)
+        add(livePage, liveScroll, 0, 1f)
+        add(liveContent, label("Live-Entwicklung", 22f, white, true))
+        val liveProject = label("Kein GitHub-Projekt ausgewählt", 15f, cyan)
+        val liveStep = label("Bereit", 14f, white)
+        val liveOutput = label("Noch kein Auftrag.", 12f, muted).apply {
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+        }
+        add(liveContent, liveProject)
+        add(liveContent, liveStep)
+        live.setOnClickListener { show(livePage, live) }
+        val diffDetails = label("", 12f, white).apply {
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            visibility = View.GONE
+        }
+        val diffToggle = action("Letzten Git-Diff aufklappen") {
+            diffDetails.visibility = if (diffDetails.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }.apply { visibility = View.GONE }
+        add(liveContent, diffToggle)
+        add(liveContent, diffDetails)
         fun workflowTitle() {
             val state = loop.state.value
             val icon = if (workflowOpen) "▾" else "▸"
@@ -281,6 +309,8 @@ object DotChatHost {
         }
         fun renderWorkflow() {
             workflowText.text = (workflowEntries.joinToString("\n\n") + if (liveTail.isNotEmpty()) "\n\n" + liveTail else "").ifBlank { "Noch kein Auftrag." }
+            liveStep.text = externalWorkflowStatus ?: loop.state.value.lastSummary
+            liveOutput.text = workflowText.text
             workflowTitle()
             if (workflowOpen) workflowScroll.post { workflowScroll.fullScroll(View.FOCUS_DOWN) }
         }
@@ -348,6 +378,10 @@ object DotChatHost {
         }
         fun onAgentLog(line: String) {
             activity.runOnUiThread {
+                if (loop.state.value.lastSummary == "Git-Branch und Diff" && line.startsWith("[OUT]")) {
+                    diffDetails.text = line.removePrefix("[OUT]").trim()
+                    diffToggle.visibility = View.VISIBLE
+                }
                 if (line.startsWith("[LIVE]")) {
                     liveTail = line
                 } else {
@@ -467,6 +501,28 @@ object DotChatHost {
         var proposedPatch: String? = null
         var busy = false
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        fun liveAction(title: String, build: (GitHubProject) -> String) {
+            val project = selected
+            when {
+                busy || loop.state.value.phase == LoopPhase.RUNNING -> liveStep.setText("Ein Auftrag läuft bereits.")
+                project == null -> liveStep.setText("Zuerst ein Repository im Chat oder GitHub Workspace öffnen.")
+                else -> {
+                    beginWorkflow()
+                    loop.startSteps(listOf(DotStep(title, build(project).removePrefix("shell: "))), ::onAgentLog)
+                }
+            }
+        }
+        add(liveContent, action("Branch und Änderungen anzeigen") {
+            liveAction("Git-Branch und Diff", GitHubWorkspace::liveDiffCommand)
+        })
+        add(liveContent, action("Projekttests starten") {
+            liveAction("Projekttests", GitHubWorkspace::testCommand)
+        })
+        add(liveContent, action("Nach aktuellem Schritt stoppen") {
+            if (loop.state.value.phase == LoopPhase.RUNNING) loop.stop(::onAgentLog)
+            else liveStep.setText("Kein Terminalauftrag läuft.")
+        })
+        add(liveContent, liveOutput)
         fun <T> request(task: () -> T, done: (T) -> Unit) {
             if (busy) return
             busy = true
@@ -490,7 +546,10 @@ object DotChatHost {
             }
         }
         fun displayProject(p: GitHubProject) {
+            diffDetails.visibility = View.GONE
+            diffToggle.visibility = View.GONE
             selected = p
+            liveProject.text = p.fullName + " · Standardbranch " + p.defaultBranch
             sourceReview = null
             proposedPatch = null
             repoField.setText(p.fullName)
@@ -768,6 +827,11 @@ object DotChatHost {
 
         extraIntent = route@ { command ->
             if (DotToolCatalog.resolve(command) != null || DotCommandPlanner.plan(command) != null) return@route false
+            if (command.trimEnd('.', '!').equals("Teste die Änderung", true)) {
+                show(livePage, live)
+                liveAction("Projekttests", GitHubWorkspace::testCommand)
+                return@route true
+            }
             val intent = DotProjectIntent.parse(command)
             if (intent != null) {
                 val token = tokenField.text.toString().trim()
@@ -812,7 +876,7 @@ object DotChatHost {
                                                     DotStep("Projekt öffnen", GitHubWorkspace.ensureCheckout(p)),
                                                     DotStep("Arbeitsbranch erstellen", GitHubWorkspace.branchCommand(p).removePrefix("shell: ")),
                                                     DotStep("Patch prüfen und anwenden", GitHubWorkspace.patchCommand(p, review, patch, true).removePrefix("shell: ")),
-                                                    DotStep("Änderungen anzeigen", GitHubWorkspace.diffCommand(p.fullName).removePrefix("shell: "))
+                                                    DotStep("Git-Branch und Diff", GitHubWorkspace.liveDiffCommand(p))
                                                 )
                                             }) { steps ->
                                                 externalWorkflowStatus = null
