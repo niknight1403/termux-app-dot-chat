@@ -767,6 +767,7 @@ object DotChatHost {
         }
 
         extraIntent = route@ { command ->
+            if (DotToolCatalog.resolve(command) != null || DotCommandPlanner.plan(command) != null) return@route false
             val intent = DotProjectIntent.parse(command)
             if (intent != null) {
                 val token = tokenField.text.toString().trim()
@@ -781,11 +782,45 @@ object DotChatHost {
                 } else {
                     chatRequest("GitHub-Projekt laden", {
                         val p = resolveProject(intent.name, current, token)
-                        val analysis = if (intent.operation == ProjectOperation.ANALYZE) GitHubWorkspace.analyze(p, token) else null
+                        val analysis = if (intent.operation in setOf(ProjectOperation.ANALYZE, ProjectOperation.ADVISE)) GitHubWorkspace.analyze(p, token) else null
                         p to analysis
                     }) { (p, analysis) ->
                         displayProject(p)
                         when (intent.operation) {
+                            ProjectOperation.ADVISE -> {
+                                message(analysis.orEmpty())
+                                externalWorkflowStatus = null
+                                loop.startSteps(listOf(DotStep("Lokale Projektkopie öffnen", GitHubWorkspace.ensureCheckout(p))), ::onAgentLog)
+                            }
+                            ProjectOperation.DEVELOP -> {
+                                val gateway = gatewayField.text.toString().trim()
+                                val model = modelField.text.toString().trim()
+                                val key = modelKeyField.text.toString().trim()
+                                val endpoint = runCatching { CodeReviewClient.endpoint(gateway) }.getOrNull()
+                                if (endpoint == null || model.isBlank()) {
+                                    message("Für Codeänderungen im GitHub Workspace ein HTTPS-Modell-Gateway und Modell eintragen.")
+                                } else {
+                                    android.app.AlertDialog.Builder(activity)
+                                        .setTitle("Entwicklungsauftrag für " + p.fullName)
+                                        .setMessage("Quelltext-Stichprobe und Auftrag an $endpoint ($model) senden und den geprüften Patch lokal auf einem neuen DOT-Branch anwenden? Anbietergebühren sind möglich.")
+                                        .setNegativeButton("Abbrechen", null)
+                                        .setPositiveButton("Auftrag starten") { _, _ ->
+                                            chatRequest("Codeänderung vorbereiten", {
+                                                val review = GitHubWorkspace.sourceReview(p, token)
+                                                val patch = CodeReviewClient.proposePatch(review, intent.task.orEmpty(), gateway, model, key)
+                                                listOf(
+                                                    DotStep("Projekt öffnen", GitHubWorkspace.ensureCheckout(p)),
+                                                    DotStep("Arbeitsbranch erstellen", GitHubWorkspace.branchCommand(p).removePrefix("shell: ")),
+                                                    DotStep("Patch prüfen und anwenden", GitHubWorkspace.patchCommand(p, review, patch, true).removePrefix("shell: ")),
+                                                    DotStep("Änderungen anzeigen", GitHubWorkspace.diffCommand(p.fullName).removePrefix("shell: "))
+                                                )
+                                            }) { steps ->
+                                                externalWorkflowStatus = null
+                                                loop.startSteps(steps, ::onAgentLog)
+                                            }
+                                        }.show()
+                                }
+                            }
                             ProjectOperation.OPEN -> message("Repository geladen: " + p.fullName + "\nBranch: " + p.defaultBranch + "\nSprache: " + p.language + "\nAuftrag: Analysiere Projekt")
                             ProjectOperation.ANALYZE -> {
                                 report.text = SecretRedactor.redact(analysis.orEmpty())
@@ -806,7 +841,6 @@ object DotChatHost {
                 }
                 return@route true
             }
-            if (DotToolCatalog.resolve(command) != null || DotCommandPlanner.plan(command) != null) return@route false
             val endpoint = plannerEndpoint ?: return@route false
             val gateway = gatewayField.text.toString().trim()
             val model = modelField.text.toString().trim()

@@ -124,6 +124,13 @@ object GitHubWorkspace {
         else "git clone 'https://github.com/$name.git' \"$dest\""
         return "shell: mkdir -p \"\$HOME/dot-projects/" + name.substringBefore('/') + "\" && " + clone
     }
+    fun ensureCheckout(p: GitHubProject): String {
+        val dest = destination(p.fullName)
+        val clone = cloneCommand(p).removePrefix("shell: ")
+        return """if [ -d "$dest/.git" ]; then case "$(git -C "$dest" remote get-url origin)" in """ +
+            """'https://github.com/${p.fullName}'|'https://github.com/${p.fullName}.git'|'git@github.com:${p.fullName}.git') true ;; *) echo 'Abweichendes origin'; false ;; esac; else $clone; fi"""
+    }
+
     fun statusCommand(name: String): String {
         val dest = destination(name)
         return "shell: git -C \"$dest\" status --short --branch && git -C \"$dest\" log -5 --oneline"

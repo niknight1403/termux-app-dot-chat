@@ -1,12 +1,25 @@
 package com.nexusforge.ide
 
-enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE }
-data class DotProjectIntent(val operation: ProjectOperation, val name: String? = null) {
+enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE, ADVISE, DEVELOP }
+data class DotProjectIntent(val operation: ProjectOperation, val name: String? = null, val task: String? = null) {
     companion object {
         fun parse(input: String): DotProjectIntent? {
-            val text = input.trim().trimEnd('.', '!', '?')
+            val text = DotNaturalChat.normalize(input)
             if (text.isEmpty() || text.any { it.isISOControl() }) return null
             val options = setOf(RegexOption.IGNORE_CASE)
+            val parts = text.split(Regex("""(?:,?\s+und\s+|,\s*)""", options), limit = 2)
+            if (parts.size == 2) {
+                val project = parse(parts.first())
+                if (project?.operation == ProjectOperation.OPEN) {
+                    val followUp = parse(parts.last())
+                    if (followUp?.operation in setOf(ProjectOperation.ADVISE, ProjectOperation.DEVELOP))
+                        return followUp?.copy(name = project.name)
+                }
+            }
+            if (Regex("""(?:(?:gib|gebe|zeige) mir )?(?:tipps?|tips|vorschläge|empfehlungen)\b.*""", options).matches(text))
+                return DotProjectIntent(ProjectOperation.ADVISE)
+            if (Regex("""(?:bitte )?(?:programmiere|implementiere|entwickle|erstelle|ergänze|füge|repariere|ändere|baue|integriere|verbessere)\s+.+""", options).matches(text))
+                return DotProjectIntent(ProjectOperation.DEVELOP, task = text)
             if (Regex("(?:zeige|lade|liste)(?: mir)? (?:alle |meine )?(?:github[ -])?(?:projekte|repositories)", options).matches(text))
                 return DotProjectIntent(ProjectOperation.LIST)
             val match = Regex("(lade|öffne|oeffne|analysiere|klone|aktualisiere|prüfe|pruefe) (?:mein(?:e|en)? |das |dieses |den )?(?:(?:github[ -])?(?:reposit(?:ory|ery|orium)|projekt)(?:[ -]projekt)?)(?: (.+))?", options).matchEntire(text)
