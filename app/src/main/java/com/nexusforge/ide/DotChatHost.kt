@@ -739,6 +739,14 @@ object DotChatHost {
         // Optional model planning shares the session-only gateway settings.
         var plannerEndpoint: String? = null
         var plannerModel: String? = null
+        val maintenancePrefs = TermuxMaintenance.preferences(activity)
+        fun checkMaintenance() {
+            TermuxMaintenance.check(activity.applicationContext) { result ->
+                maintenancePrefs.edit().putString("result", result).apply()
+                activity.runOnUiThread { if (container.isAttachedToWindow && !activity.isDestroyed) message(result) }
+            }
+        }
+        checkMaintenance()
         agentSettings.setOnClickListener {
             val settingsContent = column()
             val gateway = field("HTTPS-Modell-Gateway")
@@ -757,6 +765,13 @@ object DotChatHost {
             add(settingsContent, model, 52)
             add(settingsContent, key, 52)
             add(settingsContent, enable)
+            val maintenance = CheckBox(activity).apply {
+                text = "Beim Öffnen wöchentlich Termux-Pakete aktualisieren und Paketcache bereinigen"
+                setTextColor(white)
+                isChecked = maintenancePrefs.getBoolean("enabled", false)
+            }
+            add(settingsContent, maintenance)
+            maintenancePrefs.getString("result", null)?.let { add(settingsContent, label(it, 13f, muted)) }
             val settingsScroll = ScrollView(activity).apply { addView(settingsContent) }
             android.app.AlertDialog.Builder(activity)
                 .setTitle("DOT Agent konfigurieren")
@@ -768,6 +783,8 @@ object DotChatHost {
                     if (enable.isChecked && (endpoint == null || model.text.toString().isBlank())) {
                         message("KI-Planer nicht aktiviert: gültiges HTTPS-Gateway und Modell erforderlich.")
                     } else {
+                        maintenancePrefs.edit().putBoolean("enabled", maintenance.isChecked).apply()
+                        checkMaintenance()
                         gatewayField.setText(gateway.text)
                         modelField.setText(model.text)
                         modelKeyField.setText(key.text)

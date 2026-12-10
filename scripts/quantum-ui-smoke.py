@@ -94,6 +94,11 @@ failed = find(lambda a: "[ERR]" in a.get("text", "") and "[STEP 2/3]" in a.get("
 assert "[STEP 3/3]" not in failed["text"]
 assert "Exit-Code 1" in failed["text"]
 
+# Inspect the actual Android runtime and the app UID from Termux.
+type_command("Analysiere mein Handy")
+find(contains("2/2 bestätigt"), timeout=90)
+find(lambda a: "[OUT]" in a.get("text", "") and "uid=" in a.get("text", ""))
+
 # Public read-only live GitHub API operation from the same chat.
 type_command("Lade Repository octocat/Hello-World")
 find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
