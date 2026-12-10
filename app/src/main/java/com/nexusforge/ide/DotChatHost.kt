@@ -11,63 +11,34 @@ import com.termux.R
 import com.termux.app.TermuxActivity
 import kotlin.math.*
 
-private val ink = Color.rgb(2, 7, 13)
-private val panel = Color.rgb(6, 24, 39)
-private val cyan = Color.rgb(0, 221, 255)
-private val violet = Color.rgb(178, 92, 255)
+private val ink = Color.rgb(5, 17, 22)
+private val panel = Color.rgb(16, 37, 46)
+private val cyan = Color.rgb(77, 243, 211)
+private val cobalt = Color.rgb(111, 161, 255)
 private val white = Color.rgb(234, 247, 255)
 private val muted = Color.rgb(133, 169, 190)
 
-private class QuantumCore(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val x = width / 2f
-        val y = height / 2f
-        val r = min(width * .24f, height * .32f)
-        if (r <= 0f) return
-        val t = (android.os.SystemClock.uptimeMillis() % 12000L) / 12000f * 2f * PI.toFloat()
-        paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(x, y, r * 2.2f, intArrayOf(0x4435BFFF, 0x1900BBFF, Color.TRANSPARENT), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawCircle(x, y, r * 2.2f, paint)
-        paint.shader = RadialGradient(x-r*.35f, y-r*.45f, r*1.6f, intArrayOf(0xff2a98c8.toInt(), 0xff073c64.toInt(), 0xff020815.toInt()), null, Shader.TileMode.CLAMP)
-        canvas.drawCircle(x, y, r, paint)
-        paint.shader = null
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = cyan
-        canvas.drawCircle(x, y, r, paint)
-        paint.color = 0x6633CFFF
-        for (i in -2..2) {
-            val a = i * r / 3f
-            val h = sqrt(max(0f, r*r-a*a))
-            canvas.drawOval(x-h, y+a-r*.12f, x+h, y+a+r*.12f, paint)
+private class AtlasMap(context: Context) : FrameLayout(context) {
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val anchors = listOf(.5f to .5f, .20f to .22f, .80f to .22f, .20f to .79f, .80f to .79f)
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val (fx, fy) = anchors[i]
+            val x = (width * fx - child.measuredWidth / 2f).toInt()
+            val y = (height * fy - child.measuredHeight / 2f).toInt()
+            child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
         }
-        for (i in 0..2) {
-            canvas.save()
-            canvas.rotate(i * 60f - 18f, x, y)
-            paint.color = if (i == 1) violet else cyan
-            paint.strokeWidth = 2.5f
-            canvas.drawOval(x-r*1.85f, y-r*.42f, x+r*1.85f, y+r*.42f, paint)
-            paint.style = Paint.Style.FILL
-            canvas.drawCircle(x + cos(t+i*2f)*r*1.85f, y+sin(t+i*2f)*r*.42f, 4f, paint)
-            paint.style = Paint.Style.STROKE
-            canvas.restore()
-        }
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        paint.color = white
-        paint.textSize = r*.49f
-        canvas.drawText("DOT", x, y+r*.08f, paint)
-        paint.textSize = r*.19f
-        paint.color = cyan
-        canvas.drawText("QUANTUM NEXUS", x, y+r*.4f, paint)
-        if (isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33L)
     }
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (visibility == VISIBLE) invalidate()
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val x = width * .5f
+        val y = height * .5f
+        brush.strokeWidth = resources.displayMetrics.density * 1.5f
+        brush.color = Color.rgb(39, 120, 122)
+        for ((fx, fy) in anchors.drop(1)) canvas.drawLine(x, y, width * fx, height * fy, brush)
+        super.dispatchDraw(canvas)
     }
 }
 
@@ -154,10 +125,10 @@ object DotChatHost {
         }
         val titleBlock = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val title = label("Termux DOT Chat", 18f, white, true)
-        val subtitle = label("QUANTUM NEXUS", 11f, cyan, true)
+        val subtitle = label("NEURAL ATLAS", 11f, cyan, true)
         titleBlock.addView(title); titleBlock.addView(subtitle)
         val home = action("◈") {}
-        home.contentDescription = "Quantum Nexus Startseite"
+        home.contentDescription = "Neural Atlas öffnen"
         header.addView(home, LinearLayout.LayoutParams(dp(46), dp(44)))
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
         header.addView(action("⚙") { activity.findViewById<View>(R.id.settings_button).performClick() }.apply {
@@ -231,24 +202,41 @@ object DotChatHost {
         homeContent.setPadding(0, 0, 0, 0)
         homeScroll.addView(homeContent)
         add(dashboard, homeScroll, 0, 1f)
-        add(homeContent, QuantumCore(activity), 180)
+        val atlas = AtlasMap(activity)
+        fun atlasNode(title: String, center: Boolean = false, click: () -> Unit): Button {
+            val node = action(title, click).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    if (center) intArrayOf(0xff267f79.toInt(), 0xff0a3b46.toInt(), ink)
+                    else intArrayOf(0xff214557.toInt(), panel, ink)).apply {
+                    cornerRadius = dp(26).toFloat()
+                    setStroke(dp(1), if (center) cyan else cobalt)
+                }
+                elevation = dp(if (center) 9 else 4).toFloat()
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            atlas.addView(node, FrameLayout.LayoutParams(dp(if (center) 116 else 88), dp(48)))
+            return node
+        }
+        val projectNode = atlasNode("Projekt öffnen", true) { show(projectsPage, projects) }
+        atlasNode("DOT Chat") { show(chatPage, chat) }
+        atlasNode("Tools") { show(toolsPage, tools) }
+        val codeNode = atlasNode("Code") { show(livePage, live) }
+        val testNode = atlasNode("Tests") { show(livePage, live) }
+        add(homeContent, label("Neural Atlas", 24f, white, true))
+        add(homeContent, atlas, 212)
         val status = label("Lokale Android-Umgebung", 13f, cyan, true)
         add(homeContent, status)
-        add(homeContent, label("DEIN WORKSPACE", 12f, muted, true))
-        add(homeContent, action("Shell / Termux öffnen") { showShell() }, 54)
-        add(homeContent, action("DOT Chat · Auftrag eingeben") { show(chatPage, chat) }, 54)
-        add(homeContent, action("Sitzungen verwalten") { sessions.performClick() }, 54)
-        add(homeContent, action("Werkzeuge & Linux") { show(toolsPage, tools) }, 54)
-        add(homeContent, action("GitHub Projekte") { show(projectsPage, projects) }, 54)
+        add(homeContent, action("Termux-Shell öffnen") { showShell() }, 48)
         home.setOnClickListener {
             status.text = if (bridge.currentSession()?.isRunning == true) "● Terminal-Sitzung aktiv" else "○ Keine aktive Terminal-Sitzung"
             show(dashboard, chat)
         }
 
         val chatHeading = label("DOT Chat", 24f, white, true)
-        val chatCore = QuantumCore(activity)
+        val chatCore = action("Neural Atlas öffnen") { home.performClick() }
         add(chatPage, chatHeading)
-        add(chatPage, chatCore, 105)
+        add(chatPage, chatCore, 44)
         val chatStatus = label("Natürlichsprachige Befehle · lokal bereit", 12f, muted)
         add(chatPage, chatStatus)
         val agentSettings = action("Agent-Einstellungen") {}
@@ -275,8 +263,8 @@ object DotChatHost {
         val liveScroll = ScrollView(activity)
         val liveContent = column()
         liveScroll.addView(liveContent)
-        add(livePage, liveScroll, 0, 1f)
-        add(liveContent, label("Live-Entwicklung", 22f, white, true))
+        add(livePage, liveScroll, 0, 1.6f)
+        add(liveContent, label("Studio Split", 22f, white, true))
         val liveProject = label("Kein GitHub-Projekt ausgewählt", 15f, cyan)
         val liveStep = label("Bereit", 14f, white)
         val liveOutput = label("Noch kein Auftrag.", 12f, muted).apply {
@@ -286,7 +274,7 @@ object DotChatHost {
         add(liveContent, liveProject)
         add(liveContent, liveStep)
         live.setOnClickListener { show(livePage, live) }
-        val diffDetails = label("", 12f, white).apply {
+        val diffDetails = label("Noch kein Git-Diff geladen.", 12f, white).apply {
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
             visibility = View.GONE
@@ -295,7 +283,19 @@ object DotChatHost {
             diffDetails.visibility = if (diffDetails.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }.apply { visibility = View.GONE }
         add(liveContent, diffToggle)
-        add(liveContent, diffDetails)
+        val codePane = ScrollView(activity).apply { background = surface() }
+        codePane.addView(diffDetails)
+        add(livePage, label("CODE · GIT-DIFF", 12f, cyan, true))
+        add(livePage, codePane, 0, 1f)
+        fun openStudio(code: Boolean) {
+            show(livePage, live)
+            diffDetails.visibility = View.VISIBLE
+            codePane.background = surface(code)
+            liveOutput.background = surface(!code, cobalt)
+            liveScroll.post { liveScroll.fullScroll(if (code) View.FOCUS_UP else View.FOCUS_DOWN) }
+        }
+        codeNode.setOnClickListener { openStudio(true) }
+        testNode.setOnClickListener { openStudio(false) }
         fun workflowTitle() {
             val state = loop.state.value
             val icon = if (workflowOpen) "▾" else "▸"
@@ -325,7 +325,7 @@ object DotChatHost {
         add(chatPage, scroll, 0, 1f)
         fun message(value: String, user: Boolean = false) {
             val bubble = label(SecretRedactor.redact(value), 14f, if (user) white else cyan).apply {
-                background = surface(user, violet)
+                background = surface(user, cobalt)
                 setTextIsSelectable(true)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
@@ -379,6 +379,7 @@ object DotChatHost {
         fun onAgentLog(line: String) {
             activity.runOnUiThread {
                 if (loop.state.value.lastSummary == "Git-Branch und Diff" && line.startsWith("[OUT]")) {
+                    diffDetails.visibility = View.VISIBLE
                     diffDetails.text = line.removePrefix("[OUT]").trim()
                     diffToggle.visibility = View.VISIBLE
                 }
@@ -522,7 +523,10 @@ object DotChatHost {
             if (loop.state.value.phase == LoopPhase.RUNNING) loop.stop(::onAgentLog)
             else liveStep.setText("Kein Terminalauftrag läuft.")
         })
-        add(liveContent, liveOutput)
+        val consolePane = ScrollView(activity).apply { background = surface() }
+        consolePane.addView(liveOutput)
+        add(livePage, label("KONSOLE · TESTAUSGABE", 12f, cobalt, true))
+        add(livePage, consolePane, 0, 1f)
         fun <T> request(task: () -> T, done: (T) -> Unit) {
             if (busy) return
             busy = true
@@ -546,7 +550,9 @@ object DotChatHost {
             }
         }
         fun displayProject(p: GitHubProject) {
-            diffDetails.visibility = View.GONE
+            projectNode.text = p.fullName.substringAfter('/')
+            diffDetails.text = "Noch kein Git-Diff geladen."
+            diffDetails.visibility = View.VISIBLE
             diffToggle.visibility = View.GONE
             selected = p
             liveProject.text = p.fullName + " · Standardbranch " + p.defaultBranch

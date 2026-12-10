@@ -62,7 +62,7 @@ def type_command(command):
 
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
-find(text("QUANTUM NEXUS"))
+find(text("NEURAL ATLAS"))
 tap(rid("orbit_chat"))
 find(text("Auftrag eingeben …"))
 tap(lambda a: a.get("text", "").endswith("Tools"))
@@ -99,12 +99,15 @@ type_command("Lade Repository octocat/Hello-World")
 find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
 
 tap(lambda a: a.get("content-desc") == "Live-Entwicklung")
-find(text("Live-Entwicklung"))
+find(text("Studio Split"))
 find(contains("octocat/Hello-World · Standardbranch"))
-find(text("Branch und Änderungen anzeigen"))
-find(text("Projekttests starten"))
-tap(text("Nach aktuellem Schritt stoppen"))
-find(text("Kein Terminalauftrag läuft."))
+find(text("CODE · GIT-DIFF"))
+find(text("KONSOLE · TESTAUSGABE"))
+tap(lambda a: a.get("content-desc") == "Neural Atlas öffnen")
+find(text("Hello-World"))
+tap(text("Tests"))
+find(text("Studio Split"))
+find(text("KONSOLE · TESTAUSGABE"))
 
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))
