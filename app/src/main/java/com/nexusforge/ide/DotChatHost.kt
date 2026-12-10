@@ -292,7 +292,7 @@ object DotChatHost {
             diffDetails.visibility = View.VISIBLE
             codePane.background = surface(code)
             liveOutput.background = surface(!code, cobalt)
-            liveScroll.post { liveScroll.fullScroll(if (code) View.FOCUS_UP else View.FOCUS_DOWN) }
+            liveScroll.scrollTo(0, 0)
         }
         codeNode.setOnClickListener { openStudio(true) }
         testNode.setOnClickListener { openStudio(false) }
