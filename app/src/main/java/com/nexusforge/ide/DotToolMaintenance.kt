@@ -50,6 +50,24 @@ internal object DotToolMaintenance {
             -o Acquire::AllowDowngradeToInsecureRepositories=false \
             -o Dpkg::Options::=--force-confold "${'$'}@" </dev/null
         }
+        apt_failure() {
+          if grep -Eiq 'could not get lock|unable to acquire.*lock|lock is held' "${'$'}log"; then
+            printf 'APT_FAILURE:LOCK\n'
+          elif grep -Eiq 'dpkg was interrupted' "${'$'}log"; then
+            printf 'APT_FAILURE:DPKG_PENDING\n'
+          elif grep -Eiq 'no space left|not enough free space' "${'$'}log"; then
+            printf 'APT_FAILURE:SPACE\n'
+          elif grep -Eiq 'unmet dependencies|held broken packages|problems, you have held' "${'$'}log"; then
+            printf 'APT_FAILURE:DEPENDENCIES\n'
+          elif grep -Eiq 'failed to fetch|could not resolve|timed out|hash sum mismatch' "${'$'}log"; then
+            printf 'APT_FAILURE:DOWNLOAD\n'
+          elif grep -Eiq 'dpkg: error|sub-process.*dpkg.*error' "${'$'}log"; then
+            printf 'APT_FAILURE:DPKG\n'
+          else
+            printf 'APT_FAILURE:OTHER\n'
+          fi
+          exit "${'$'}1"
+        }
         installed() {
           [ "$(dpkg-query -W -f='${'$'}{Status}' "${'$'}1" 2>/dev/null)" = 'install ok installed' ]
         }
@@ -65,10 +83,10 @@ internal object DotToolMaintenance {
           if ! installed "${'$'}pkg"; then needs_install=1; break; fi
         done
         if [ "${'$'}needs_install" -eq 1 ] || [ '${if (maintenance) "1" else "0"}' -eq 1 ]; then
-          apt_safe -o APT::Update::Error-Mode=any update >"${'$'}log" 2>&1 || exit 21
-        fi
-        if [ '${if (maintenance) "1" else "0"}' -eq 1 ]; then
-          apt_safe --no-remove --with-new-pkgs -y upgrade >"${'$'}log" 2>&1 || exit 22
+          apt_safe -o APT::Update::Error-Mode=any update >"${'$'}log" 2>&1 || apt_failure 21
+          # Bootstrap can lag behind the rolling repository. Bring the package
+          # baseline up first so curl/libcurl and other runtime pairs stay aligned.
+          apt_safe --no-remove --with-new-pkgs -y upgrade >"${'$'}log" 2>&1 || apt_failure 22
         fi
         set --
         missing=0
@@ -84,7 +102,7 @@ internal object DotToolMaintenance {
           fi
         done
         if [ "${'$'}#" -gt 0 ]; then
-          apt_safe --no-remove -y install "${'$'}@" >"${'$'}log" 2>&1 || exit 23
+          apt_safe --no-remove -y install "${'$'}@" >"${'$'}log" 2>&1 || apt_failure 23
         fi
         for pkg in ${'$'}wanted; do
           if [ "${'$'}pkg" = nodejs ] && installed nodejs-lts; then continue; fi

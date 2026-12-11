@@ -120,8 +120,23 @@ object DotStartupAutopilot {
                             .putString(LAST_STATUS, message).apply()
                         message
                     }
-                    code == 21 -> "Paketquellen nicht erreichbar oder nicht vollständig geladen."
-                    code == 22 || code == 23 -> "Paketverwaltung belegt oder Aktualisierung fehlgeschlagen. Keine Wiederholung in diesem Lauf."
+                    code in 21..23 -> {
+                        val phase = when (code) {
+                            21 -> "Paketquellen nicht erreichbar oder nicht vollständig geladen"
+                            22 -> "Aktualisierung der Termux-Grundpakete fehlgeschlagen"
+                            else -> "Installation der Werkzeugpakete fehlgeschlagen"
+                        }
+                        val reason = when (output.firstOrNull { it.startsWith("APT_FAILURE:") }) {
+                            "APT_FAILURE:LOCK" -> "Paketverwaltung belegt"
+                            "APT_FAILURE:DPKG_PENDING" -> "frühere Paketinstallation wurde unterbrochen"
+                            "APT_FAILURE:SPACE" -> "zu wenig Speicher"
+                            "APT_FAILURE:DEPENDENCIES" -> "nicht auflösbare Abhängigkeiten"
+                            "APT_FAILURE:DOWNLOAD" -> "Download fehlgeschlagen"
+                            "APT_FAILURE:DPKG" -> "dpkg konnte ein Paket nicht einrichten"
+                            else -> null
+                        }
+                        phase + if (reason == null) "." else ": $reason."
+                    }
                     code == 24 -> {
                         val missing = output.filter { it.startsWith("MISSING:") }.map { it.substringAfter(':') }
                             .filter { it in DotToolMaintenance.packages || it == "ollama" }.distinct()
