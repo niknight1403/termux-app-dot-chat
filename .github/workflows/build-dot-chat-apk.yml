@@ -86,12 +86,18 @@ jobs:
       - name: Release-APK bauen
         if: ${{ inputs.build_type == 'release' }}
         env:
+          EXPECTED_SIGNER: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+          TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS: "1"
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [[ ! "$EXPECTED_SIGNER" =~ ^[0-9A-Fa-f]{64}$ ]]; then
+            echo "::error::Set ANDROID_RELEASE_CERT_SHA256 to the trusted production certificate SHA-256 before signing."
+            exit 1
+          fi
           if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASS" || -z "$KEY_ALIAS" || -z "$KEY_PASS" ]]; then
             echo "::error::Release signing credentials are missing or incomplete."
             exit 1
@@ -121,7 +127,18 @@ jobs:
           sha256sum "${apks[@]}" > SHA256SUMS.txt
           ls -lh
 
+      - name: Produktionssignatur vor APK-Abnahme prüfen
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          EXPECTED_SIGNER: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        shell: bash
+        run: |
+          compgen -G "$RUNNER_TEMP/apk-out/*_arm64-v8a.apk" >/dev/null
+          bash scripts/verify-release-signer.sh "$ANDROID_HOME/build-tools/36.0.0/apksigner" \
+            "$EXPECTED_SIGNER" "$RUNNER_TEMP"/apk-out/*.apk
+
       - name: APK als GitHub-Artifact hochladen
+        if: ${{ inputs.build_type != 'release' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: termux-dot-chat-apk-${{ inputs.build_type || 'debug' }}-${{ github.run_number }}
@@ -139,16 +156,14 @@ jobs:
         if: ${{ inputs.build_type != 'release' }}
 
       - name: KVM für Android-Emulator aktivieren
-        if: ${{ inputs.build_type != 'release' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
       - name: Android 16 APK Installations- und Starttest
-        if: ${{ inputs.build_type != 'release' }}
         env:
-          DOT_REAL_OLLAMA: ${{ (inputs.ollama_live || (github.event.pull_request.number == 21 && github.event.pull_request.head.repo.full_name == github.repository)) && '1' || '0' }}
+          DOT_REAL_OLLAMA: ${{ inputs.build_type != 'release' && (inputs.ollama_live || (github.event.pull_request.number == 21 && github.event.pull_request.head.repo.full_name == github.repository)) && '1' || '0' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -157,7 +172,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
-            adb install "$RUNNER_TEMP/apk-out/termux-app_apt-android-7-debug_universal.apk"
+            set -- "$RUNNER_TEMP"/apk-out/*_universal.apk; test "$#" -eq 1 && test -f "$1" && adb install "$1"
             adb shell pm path com.termux
             adb shell am start -W -n com.termux/.app.TermuxActivity
             sleep 15
@@ -166,8 +181,17 @@ jobs:
             adb logcat -d -b crash > "$RUNNER_TEMP/termux-crashes.txt"
             if grep -F 'Process: com.termux,' "$RUNNER_TEMP/termux-crashes.txt"; then exit 1; fi
 
+      - name: Geprüften signierten APK-Kandidaten als Artifact sichern
+        if: ${{ inputs.build_type == 'release' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: termux-dot-chat-signed-candidate-${{ github.run_number }}
+          path: ${{ runner.temp }}/apk-out/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Crashdiagnose hochladen
-        if: ${{ always() && inputs.build_type != 'release' }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-install-diagnostics-${{ github.run_number }}
@@ -180,7 +204,7 @@ jobs:
 
   publish-dot-chat:
     needs: build-apk
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DOT_AUTO_QA_RELEASE == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
