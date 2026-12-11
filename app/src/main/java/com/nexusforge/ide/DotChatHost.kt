@@ -633,6 +633,12 @@ object DotChatHost {
             if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
             else request({ GitHubWorkspace.analyze(p, token) }) { report.text = SecretRedactor.redact(it) }
         }, 52)
+        add(projectContent, action("GitHub-Verlauf anzeigen") {
+            val p = selected
+            val token = tokenField.text.toString().trim()
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else request({ GitHubWorkspace.history(p, token) }) { report.text = it }
+        }, 52)
         add(projectContent, label("CODE REVIEW · KI OPTIONAL", 12f, cyan, true))
         add(projectContent, label("Bis zu 8 ausgewählte Dateien, maximal 28.000 Zeichen. Vorschau prüfen; automatische Redaktion erkennt nicht alle Geheimnisse.", 12f, muted))
         add(projectContent, action("Quelltext-Stichprobe laden") {
@@ -889,7 +895,19 @@ object DotChatHost {
             if (intent != null) {
                 val token = tokenField.text.toString().trim()
                 val current = selected
-                if (intent.operation == ProjectOperation.LIST) {
+                if (intent.operation == ProjectOperation.HISTORY) {
+                    if (intent.name == null && current == null) {
+                        message("Noch kein GitHub-Projekt gewählt. Öffne ein Repository im GitHub-Tab oder schreibe: Zeige Git Verlauf von owner/repository.")
+                    } else {
+                        chatRequest("GitHub-Verlauf laden", {
+                            val p = if (intent.name == null) checkNotNull(current) else resolveProject(intent.name, current, token)
+                            GitHubWorkspace.history(p, token)
+                        }) { history ->
+                            report.text = history
+                            message(history)
+                        }
+                    }
+                } else if (intent.operation == ProjectOperation.LIST) {
                     chatRequest("GitHub-Projektliste laden", { GitHubWorkspace.list(token) }) { list ->
                         resultList.removeAllViews()
                         for (p in list) add(resultList, action(p.fullName) { displayProject(p) }, 48)

@@ -2,7 +2,7 @@ package com.nexusforge.ide
 
 import java.util.Locale
 
-enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE, DRAFT }
+enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE, DRAFT, HISTORY }
 
 data class DotProjectIntent(val operation: ProjectOperation, val name: String? = null, val task: String? = null) {
     companion object {
@@ -12,6 +12,11 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
         private val listRequest = Regex(
             "${FILLER}(?:zeige|lade|liste) +$FILLER(?:mir +)?$FILLER(?:alle +|meine +)?" +
                 "(?:github[ -]+)?(?:projekte|repositories)",
+            RegexOption.IGNORE_CASE
+        )
+        private val historyRequest = Regex(
+            "${FILLER}(?:zeige|lade) +${FILLER}(?:mir +)?(?:(?:den|meinen) +)?(?:git(?:hub)?[ -]+)?(?:verlauf|commit[ -]+verlauf|commits)" +
+                "(?: +(?:von|für|fuer) +(.+))?",
             RegexOption.IGNORE_CASE
         )
         private val projectRequest = Regex(
@@ -40,6 +45,12 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
             val text = DotNaturalChat.normalize(input)
             if (text.isEmpty()) return null
             if (listRequest.matches(text)) return DotProjectIntent(ProjectOperation.LIST)
+            historyRequest.matchEntire(text)?.let { match ->
+                val candidate = match.groupValues[1]
+                if (candidate.isEmpty()) return DotProjectIntent(ProjectOperation.HISTORY)
+                val name = candidate.takeIf(shortName::matches) ?: GitHubWorkspace.normalize(candidate) ?: return null
+                return DotProjectIntent(ProjectOperation.HISTORY, name)
+            }
             val parts = text.split(followUp, limit = 2)
             if (parts.size == 2) {
                 val repo = parse(parts[0])

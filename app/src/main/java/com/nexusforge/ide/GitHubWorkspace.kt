@@ -50,6 +50,12 @@ object GitHubWorkspace {
                 }
                 output.toString("UTF-8")
             }
+        } catch (_: java.net.ConnectException) {
+            error("Verbindung zu api.github.com:443 fehlgeschlagen. Internet oder VPN/Proxy prüfen und erneut versuchen.")
+        } catch (_: java.net.SocketTimeoutException) {
+            error("GitHub hat nicht rechtzeitig geantwortet. Verbindung prüfen und erneut versuchen.")
+        } catch (_: java.net.UnknownHostException) {
+            error("api.github.com konnte nicht aufgelöst werden. Internet und DNS prüfen.")
         } finally { connection.disconnect() }
     }
 
@@ -72,6 +78,24 @@ object GitHubWorkspace {
     fun load(name: String, token: String): GitHubProject {
         val valid = normalize(name) ?: error("Repository als owner/name oder GitHub-URL eingeben.")
         return project(JSONObject(get("/repos/$valid", token)))
+    }
+
+    fun history(p: GitHubProject, token: String): String {
+        val name = normalize(p.fullName) ?: error("Ungültiges Repository")
+        val branch = p.defaultBranch.takeIf { it.isNotBlank() } ?: error("Kein Standardbranch vorhanden.")
+        val commits = JSONArray(get("/repos/$name/commits?sha=${encode(branch)}&per_page=10", token))
+        if (commits.length() == 0) return "GitHub-Verlauf: $name\nBranch: $branch\nKeine Commits gefunden."
+        return buildString {
+            appendLine("GitHub-Verlauf: $name")
+            appendLine("Branch: $branch")
+            for (i in 0 until minOf(commits.length(), 10)) {
+                val entry = commits.getJSONObject(i)
+                val sha = entry.getString("sha")
+                check(sha.matches(Regex("[0-9a-f]{40}"))) { "GitHub lieferte eine ungültige Commit-ID." }
+                val subject = entry.getJSONObject("commit").optString("message").lineSequence().firstOrNull().orEmpty()
+                appendLine(sha.take(10) + " " + SecretRedactor.redact(subject).take(180))
+            }
+        }.trimEnd()
     }
 
     fun analyze(p: GitHubProject, token: String): String {
