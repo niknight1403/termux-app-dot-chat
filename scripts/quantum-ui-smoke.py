@@ -15,7 +15,7 @@ def snapshot():
     adb("shell", "uiautomator", "dump", "/sdcard/quantum-window.xml")
     return ET.fromstring(adb("shell", "cat", "/sdcard/quantum-window.xml"))
 
-def capture_screenshot(name):
+def capture_screenshot(name, dashboard_coverage=None):
     target = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "quantum-diagnostics"
     target.mkdir(parents=True, exist_ok=True)
     image = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=15)
@@ -29,10 +29,11 @@ def capture_screenshot(name):
         raise AssertionError("Cannot determine emulator density for touch-target check: " + density_output)
     pixels_per_dp = int(densities[-1]) / 160.0
     failures = []
+    parents = {child: parent for parent in root.iter() for child in parent}
     for node in root.iter("node"):
         if node.get("package") != "com.termux" or node.get("clickable") != "true" or node.get("enabled") != "true":
             continue
-        bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
         if len(bounds) != 4:
             failures.append("clickable without valid bounds: " + str(node.attrib))
             continue
@@ -40,7 +41,22 @@ def capture_screenshot(name):
         label = node.get("content-desc") or node.get("text") or node.get("resource-id") or node.get("class")
         if x1 < 0 or y1 < 0 or x2 > width or y2 > height:
             failures.append(f"{label!r} outside {width}x{height}: {bounds}")
-        if (x2 - x1) / pixels_per_dp < 48 or (y2 - y1) / pixels_per_dp < 48:
+        wide_enough = (x2 - x1) / pixels_per_dp >= 48
+        tall_enough = (y2 - y1) / pixels_per_dp >= 48
+        if dashboard_coverage is not None and label in dashboard_coverage and wide_enough:
+            if tall_enough:
+                dashboard_coverage[label] = True
+                continue
+            # UIAutomator reports only the visible slice of a partially scrolled
+            # control. Defer that slice; require a full-size view in the next capture.
+            parent = parents.get(node)
+            while parent is not None and parent.get("scrollable") != "true":
+                parent = parents.get(parent)
+            if parent is not None:
+                clip = list(map(int, re.findall(r"-?\d+", parent.get("bounds", ""))))
+                if len(clip) == 4 and (y1 == clip[1] or y2 == clip[3]):
+                    continue
+        if not wide_enough or not tall_enough:
             failures.append(f"{label!r} target is {(x2-x1)/pixels_per_dp:.1f}x{(y2-y1)/pixels_per_dp:.1f}dp")
     if failures:
         raise AssertionError(f"Touch target/display bounds check failed for {name}: " + "; ".join(failures[:12]))
@@ -115,7 +131,22 @@ capture_screenshot("before-dashboard-shell-narrow")
 tap(lambda a: a.get("content-desc") == "Quantum Nexus Startseite")
 find(text("DEIN WORKSPACE"))
 find(text("Shell / Termux öffnen"))
-capture_screenshot("after-dashboard-narrow")
+dashboard_coverage = dict.fromkeys((
+    "Shell / Termux öffnen", "DOT Chat · Auftrag eingeben", "Sitzungen verwalten",
+    "Werkzeuge & Linux", "GitHub Projekte",
+), False)
+capture_screenshot("after-dashboard-narrow", dashboard_coverage)
+dashboard_scroll = find(lambda a: a.get("package") == "com.termux" and
+                        a.get("class") == "android.widget.ScrollView" and
+                        a.get("scrollable") == "true")
+left, top, right, bottom = map(int, re.findall(r"\d+", dashboard_scroll["bounds"]))
+x = str((left + right) // 2)
+margin = (bottom - top) // 6
+adb("shell", "input", "swipe", x, str(bottom - margin), x, str(top + margin), "450")
+time.sleep(1)
+find(text("GitHub Projekte"))
+capture_screenshot("after-dashboard-narrow-scrolled", dashboard_coverage)
+assert all(dashboard_coverage.values()), "Dashboard controls not verified at full size: " + str(dashboard_coverage)
 tap(rid("orbit_chat"))
 find(text("Auftrag eingeben …"))
 find(lambda a: a.get("content-desc") == "Agent-Einstellungen")
