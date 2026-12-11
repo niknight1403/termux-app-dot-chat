@@ -399,3 +399,34 @@ if find(workflow)["text"].startswith("▸"):
 find(lambda a: "Kein lokaler Ollama-Dienst" in a.get("text", "") and
      "Exit-Code 7" in a.get("text", ""), timeout=90)
 print("Ollama no-listener diagnosis verified in the Android chat", flush=True)
+
+# Prove the existing note survives a process restart with radios disabled.
+# Keep this after every live request, and restore the emulator even on failure.
+def global_setting(name):
+    return adb("shell", "settings", "get", "global", name).strip()
+
+airplane_before = global_setting("airplane_mode_on")
+wifi_before = global_setting("wifi_on")
+assert airplane_before in {"0", "1"} and wifi_before in {"0", "1", "2"}, (
+    f"Cannot determine initial radio state: airplane={airplane_before}, wifi={wifi_before}"
+)
+try:
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "svc", "wifi", "disable")
+    radio_deadline = time.monotonic() + 30
+    while time.monotonic() < radio_deadline:
+        if global_setting("airplane_mode_on") == "1" and global_setting("wifi_on") in {"0", "3"}:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Emulator did not enter airplane mode with Wi-Fi off")
+    restart_to_github()
+    tap_workspace_action("Offline-Projekte anzeigen")
+    tap(lambda a: a.get("text") == "octocat/Hello-World" and a.get("class", "").endswith("Button"))
+    find(text("Offline-Nachweis"))
+    tap(text_casefold("Schließen"))
+    assert global_setting("airplane_mode_on") == "1" and global_setting("wifi_on") in {"0", "3"}
+    print("Project note reopened after process restart in airplane mode with Wi-Fi off", flush=True)
+finally:
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable" if airplane_before == "1" else "disable")
+    adb("shell", "svc", "wifi", "enable" if wifi_before in {"1", "2"} else "disable")
