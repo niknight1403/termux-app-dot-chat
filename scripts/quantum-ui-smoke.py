@@ -14,6 +14,12 @@ def snapshot():
     adb("shell", "uiautomator", "dump", "/sdcard/quantum-window.xml")
     return ET.fromstring(adb("shell", "cat", "/sdcard/quantum-window.xml"))
 
+def capture_screenshot(name):
+    target = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "quantum-diagnostics"
+    target.mkdir(parents=True, exist_ok=True)
+    image = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=15)
+    (target / (name + ".png")).write_bytes(image)
+
 def find(predicate, timeout=45):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -54,6 +60,12 @@ def text_casefold(value):
 def contains(value):
     return lambda a: value in a.get("text", "")
 
+def dialog_message():
+    for node in snapshot().iter("node"):
+        if node.get("resource-id") == "android:id/message":
+            return node.get("text", "")
+    return ""
+
 def rid(value):
     return lambda a: a.get("resource-id") == "com.termux:id/" + value
 
@@ -67,11 +79,36 @@ def type_command(command, *, ime_variant=None):
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
 find(text("QUANTUM NEXUS"))
+capture_screenshot("before-home-narrow")
 tap(rid("orbit_chat"))
 find(text("Auftrag eingeben …"))
 find(lambda a: a.get("content-desc") == "Agent-Einstellungen")
 find(lambda a: workflow(a) and a.get("text", "").startswith("▸ Live-Workflow"))
 assert not any(n.get("text") in {"DOT Chat", "Noch kein Auftrag."} for n in snapshot().iter("node"))
+capture_screenshot("after-chat-narrow")
+adb("shell", "wm", "size", "1080x2400")
+adb("shell", "wm", "density", "420")
+time.sleep(2)
+find(text("Auftrag eingeben …"))
+find(text("Senden"))
+capture_screenshot("after-chat-typical")
+adb("shell", "settings", "put", "system", "font_scale", "1.4")
+time.sleep(2)
+find(text("Auftrag eingeben …"))
+find(text("Senden"))
+capture_screenshot("after-chat-large-text")
+adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+adb("shell", "settings", "put", "system", "user_rotation", "1")
+time.sleep(3)
+find(text("Auftrag eingeben …"))
+find(text("Senden"))
+capture_screenshot("after-chat-landscape-large-text")
+adb("shell", "settings", "put", "system", "user_rotation", "0")
+adb("shell", "settings", "put", "system", "accelerometer_rotation", "1")
+adb("shell", "settings", "put", "system", "font_scale", "1.0")
+adb("shell", "wm", "size", "reset")
+adb("shell", "wm", "density", "reset")
+time.sleep(2)
 tap(lambda a: a.get("text", "").endswith("Tools"))
 find(text("Werkzeuge"))
 quick_section = lambda a: a.get("content-desc", "").startswith("Schnellzugriff, ")
@@ -79,7 +116,42 @@ tap(quick_section)
 tap(text("Start-Autopilot"))
 find(contains("Status: Aus."))
 find(text_casefold("Automatische Wartung erlauben"))
-tap(text_casefold("Schließen"))
+tap(text_casefold("Automatische Wartung erlauben"))
+autopilot_deadline = time.monotonic() + 30 * 60
+last_autopilot_log = 0.0
+while time.monotonic() < autopilot_deadline:
+    message = dialog_message()
+    if "Werkzeugpakete geprüft." in message:
+        print("Isolated Termux autopilot verified installed packages and tool versions", flush=True)
+        tap(text_casefold("Ausschalten"))
+        tap(text_casefold("Schließen"))
+        break
+    failures = (
+        "Wartet auf eine ungetaktete Internetverbindung",
+        "Termux-Grundinstallation ist noch nicht bereit",
+        "mindestens 3 GiB frei",
+        "Paketquellen nicht erreichbar",
+        "Paketverwaltung belegt",
+        "Einige Pakete fehlen noch",
+        "Abhängigkeiten oder Werkzeugstart konnten nicht bestätigt werden",
+        "Zeitlimit erreicht",
+        "Wartung nicht bestätigt",
+        "Wartung konnte nicht abgeschlossen werden",
+    )
+    failure = next((text for text in failures if text in message), None)
+    if failure:
+        raise AssertionError("Isolated Termux autopilot failed: " + message)
+    now = time.monotonic()
+    if now - last_autopilot_log >= 60:
+        print("Waiting for real Termux package verification: " + message.replace("\n", " ")[:300], flush=True)
+        last_autopilot_log = now
+    try:
+        tap(text_casefold("Status aktualisieren"))
+    except AssertionError:
+        pass
+    time.sleep(10)
+else:
+    raise AssertionError("Isolated Termux package verification did not complete within 30 minutes")
 tap(quick_section)
 file_section = lambda a: a.get("content-desc", "").startswith("Dateien & Suche, ")
 find(lambda a: file_section(a) and a.get("content-desc", "").endswith("zugeklappt"))
