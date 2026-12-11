@@ -899,7 +899,7 @@ object DotChatHost {
             if (patch == null) { projectStatus.text = "Kein gültiger Patch vorhanden."; return@action }
             android.app.AlertDialog.Builder(activity)
                 .setTitle("Patch prüfen und lokal anwenden?")
-                .setMessage("Nur auf einem sauberen DOT-Arbeitsbranch mit exakt dem analysierten Commit. Kein Commit, Push oder Test automatisch.\n\n" + patch)
+                .setMessage("Nur mit sauberem Klon auf exakt dem analysierten Commit. Vom Basisbranch wird ein lokaler DOT-Arbeitsbranch angelegt. Der Patch wird vorgemerkt und der Diff angezeigt. Kein Commit, Push oder Test automatisch.\n\n" + patch)
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Auftrag vorbereiten") { _, _ -> preparePatch(true) }.show()
         }, 52)
@@ -944,6 +944,15 @@ object DotChatHost {
         projectAction("DOT-Arbeitsbranch erstellen") { GitHubWorkspace.branchCommand(it) }
         projectAction("Diff & Whitespace prüfen") { GitHubWorkspace.diffCommand(it.fullName) }
         projectAction("Vollständigen Diff anzeigen") { GitHubWorkspace.fullDiffCommand(it.fullName) }
+        add(projectContent, action("Python-Projekttests vorbereiten") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else android.app.AlertDialog.Builder(activity)
+                .setTitle("Lokalen Testcode ausführen?")
+                .setMessage(p.fullName + ": unittest aus tests/ auf dem DOT-Arbeitsbranch. Testcode hat die Rechte der Termux-Sitzung; nur bei vertrauenswürdigem Code fortfahren. Es werden keine Abhängigkeiten installiert.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Auftrag vorbereiten") { _, _ -> prepare(GitHubWorkspace.pythonTestsCommand(p.fullName)) }.show()
+        }, 52)
         projectAction("Vorgemerkte Änderungen committen") { GitHubWorkspace.commitCommand(it.fullName) }
         projectAction("Arbeitsbranch pushen & Entwurfs-PR") { GitHubWorkspace.draftPullRequestCommand(it) }
         add(projectContent, label("DEINE REPOSITORIES", 12f, muted, true))

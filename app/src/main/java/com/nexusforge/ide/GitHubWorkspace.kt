@@ -300,16 +300,48 @@ object GitHubWorkspace {
         require(p.fullName == review.project && review.commit.matches(Regex("[0-9a-f]{40}"))) { "Patch gehört nicht zum gewählten Projekt." }
         val checked = PatchGuard.validate(review, patch)
         val encoded = android.util.Base64.encodeToString(checked.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-        require(encoded.length <= 8000) { "Patch zu groß für Terminalübergabe." }
+        return checkedPatchCommand(p, review.commit, encoded, apply)
+    }
+
+    internal fun checkedPatchCommand(p: GitHubProject, sha: String, encoded: String, apply: Boolean): String {
+        require(sha.matches(Regex("[0-9a-f]{40}")))
+        require(encoded.length in 1..8000 && encoded.matches(Regex("[A-Za-z0-9+/]+={0,2}"))) { "Ungültiger Patch für Terminalübergabe." }
         val dest = destination(p.fullName)
         val base = shellQuote(p.defaultBranch)
         val pipe = "printf '%s' '$encoded' | base64 -d | git -C \"$dest\" apply"
         val check = "$pipe --check --index --whitespace=error -"
-        val operation = if (apply) "$check && $pipe --whitespace=error -" else check
-        return "shell: " + branchGuard(dest) +
-            "[ \"\$branch\" != $base ] && head=\$(git -C \"$dest\" rev-parse HEAD) && [ \"\$head\" = '${review.commit}' ] && " +
-            "changes=\$(git -C \"$dest\" status --porcelain) && [ -z \"\$changes\" ] && " + operation +
-            "; ;; *) printf '%s\\n' 'Nur auf einem DOT-Arbeitsbranch zulässig.' >&2; false ;; esac"
+        val operate = if (apply) {
+            "if [ \"\$branch\" = $base ]; then " +
+                "git -C \"$dest\" -c core.hooksPath=/dev/null switch --no-track -c dot/review-\$(date +%Y%m%d-%H%M%S) || exit 44; fi; " +
+                "$pipe --index --whitespace=error - && git -C \"$dest\" diff --cached --check && " +
+                "git -C \"$dest\" --no-pager diff --cached --no-ext-diff --no-textconv"
+        } else "printf '%s\\n' 'Patch passt zum lokalen Prüfstand; keine Dateien geändert.'"
+        return "shell: " + workspaceGuard(p.fullName) + " && ( " +
+            "test -d \"$dest/.git\" && test ! -L \"$dest/.git\" || { printf '%s\\n' 'Kein regulärer DOT-Klon.' >&2; exit 40; }; " +
+            "branch=\$(git -C \"$dest\" symbolic-ref --quiet --short HEAD) || exit 41; " +
+            "case \"\$branch\" in $base|dot/review-*) ;; *) printf '%s\\n' 'Nur auf dem Basis- oder einem DOT-Arbeitsbranch zulässig.' >&2; exit 41;; esac; " +
+            "head=\$(git -C \"$dest\" rev-parse HEAD) && [ \"\$head\" = '$sha' ] || " +
+            "{ printf '%s\\n' 'Lokaler Commit passt nicht zur geprüften Stichprobe.' >&2; exit 42; }; " +
+            "changes=\$(git -C \"$dest\" status --porcelain) && [ -z \"\$changes\" ] || " +
+            "{ printf '%s\\n' 'Arbeitsbaum oder Index nicht sauber; nichts geändert.' >&2; exit 43; }; " +
+            "$check && { $operate; } )"
+    }
+
+    fun pythonTestsCommand(name: String): String {
+        val dest = destination(name)
+        val runner = "import os, sys, unittest; sys.path.insert(0, os.getcwd()); " +
+            "suite = unittest.defaultTestLoader.discover('tests'); " +
+            "sys.exit(45) if suite.countTestCases() == 0 else None; " +
+            "result = unittest.TextTestRunner(verbosity=2).run(suite); sys.exit(45 if result.wasSuccessful() and result.testsRun <= len(result.skipped) else (0 if result.wasSuccessful() else 1))"
+        return "shell: " + workspaceGuard(name) + " && ( " +
+            "cd \"$dest\" && test -d .git && test ! -L .git && test -d tests && test ! -L tests || " +
+            "{ printf '%s\\n' 'Lokaler Git-Klon mit regulärem tests-Ordner erforderlich.' >&2; exit 40; }; " +
+            "branch=\$(git symbolic-ref --quiet --short HEAD) || exit 41; " +
+            "case \"\$branch\" in dot/review-*) ;; *) printf '%s\\n' 'Nur auf einem DOT-Arbeitsbranch zulässig.' >&2; exit 41;; esac; " +
+            "git diff --no-ext-diff --check && git diff --cached --no-ext-diff --check || exit 43; " +
+            "command -v python3 >/dev/null 2>&1 || { printf '%s\\n' 'Python 3 fehlt.' >&2; exit 46; }; " +
+            "python3 -I -B -c " + shellQuote(runner) + "; code=\$?; " +
+            "if [ \"\$code\" = 45 ]; then printf '%s\\n' 'Keine Python-Tests gefunden; keine Abnahme.' >&2; fi; exit \"\$code\" )"
     }
 
     // Read a bounded set of real source files, pinned to the same immutable commit.
