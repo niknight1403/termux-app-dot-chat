@@ -5,6 +5,22 @@ import java.util.Locale
 data class DotStep(val title: String, val command: String)
 data class DotTool(val id: String, val title: String, val request: String, val steps: List<DotStep>, val writes: Boolean = false)
 
+enum class DotToolCategory(val title: String, private vararg val toolIds: String) {
+    SYSTEM("System & Pakete", "system", "update", "curl_repair", "package_health", "environment",
+        "disk", "processes", "packages", "versions", "memory"),
+    FILES("Dateien & Suche", "files", "directory", "large_files", "project_files", "search", "archive", "editors"),
+    DEVELOPMENT("Entwicklung & Git", "dev", "git", "git_status", "git_history", "git_diff", "python",
+        "python_check", "python_venv", "node", "node_check", "node_build", "node_install",
+        "native", "java", "rust", "go", "shell_tools", "shell_check"),
+    SERVICES("Dienste & Medien", "media", "network", "network_check", "database", "docker_check", "llm_check"),
+    LINUX("Linux", "ubuntu"),
+    OTHER("Weitere Werkzeuge");
+
+    companion object {
+        fun forTool(id: String): DotToolCategory = values().firstOrNull { id in it.toolIds } ?: OTHER
+    }
+}
+
 object DotToolCatalog {
     private fun step(title: String, command: String) = DotStep(title, command)
     private fun env(termux: String, linux: String): String =

@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DotCommandPlannerTest {
+    @Test fun toolSectionsCoverTheCatalogAndHaveAFallback() {
+        val categories = DotToolCatalog.tools.groupBy { DotToolCategory.forTool(it.id) }
+        assertFalse(categories.containsKey(DotToolCategory.OTHER))
+        assertEquals(DotToolCatalog.tools.size, categories.values.sumOf { it.size })
+        assertEquals(DotToolCategory.FILES, DotToolCategory.forTool("files"))
+        assertEquals(DotToolCategory.DEVELOPMENT, DotToolCategory.forTool("git_status"))
+        assertEquals(DotToolCategory.OTHER, DotToolCategory.forTool("future_tool"))
+    }
+
     @Test fun toolRequestBecomesPackageInstallation() {
         val command = DotCommandPlanner.plan("installiere alles an Werkzeugen")
         assertNotNull(command)

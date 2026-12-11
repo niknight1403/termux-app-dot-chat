@@ -241,17 +241,24 @@ object DotChatHost {
             show(dashboard, chat)
         }
 
-        val chatHeading = label("DOT Chat", 24f, white, true)
-        val chatCore = QuantumCore(activity)
-        add(chatPage, chatHeading)
-        add(chatPage, chatCore, 105)
-        val chatStatus = label("Natürlichsprachige Befehle · lokal bereit", 12f, muted)
-        add(chatPage, chatStatus)
-        val agentSettings = action("Agent-Einstellungen") {}
-        add(chatPage, agentSettings, 42)
+        val controls = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val workflowToggle = action("▸ Live-Workflow · Bereit") {}
         workflowToggle.contentDescription = "Live-Workflow auf- oder zuklappen"
-        add(chatPage, workflowToggle, 46)
+        workflowToggle.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        workflowToggle.maxLines = 2
+        workflowToggle.ellipsize = android.text.TextUtils.TruncateAt.END
+        workflowToggle.setPadding(dp(12), dp(3), dp(8), dp(3))
+        val agentSettings = action("⚙") {}
+        agentSettings.contentDescription = "Agent-Einstellungen"
+        agentSettings.textSize = 17f
+        controls.addView(workflowToggle, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(agentSettings, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            marginStart = dp(7)
+        })
+        add(chatPage, controls)
         val workflowScroll = ScrollView(activity).apply {
             visibility = View.GONE
             background = surface()
@@ -263,7 +270,18 @@ object DotChatHost {
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         workflowScroll.addView(workflowText)
-        add(chatPage, workflowScroll, 0, 1f)
+        add(chatPage, workflowScroll, 120)
+        chatPage.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val available = bottom - top
+            if (available > 0 && available != oldBottom - oldTop) {
+                val limit = minOf(dp(132), available / 4)
+                val params = workflowScroll.layoutParams
+                if (params.height != limit) {
+                    params.height = limit
+                    workflowScroll.layoutParams = params
+                }
+            }
+        }
         val workflowEntries = ArrayDeque<String>()
         var workflowOpen = false
         var liveTail = ""
@@ -305,7 +323,7 @@ object DotChatHost {
             })
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
-        message("DOT ist bereit. Beschreibe deinen Auftrag, z. B. „Repariere curl“, „Installiere alle Werkzeuge und danach prüfe das System“. Der Live-Workflow zeigt die echten Befehle und Ergebnisse.")
+        message("Wie kann ich dir helfen?")
         val input = EditText(activity).apply {
             hint = "Auftrag eingeben …"
             setSingleLine()
@@ -318,17 +336,6 @@ object DotChatHost {
         composer.addView(input, LinearLayout.LayoutParams(0, dp(52), 1f))
         composer.addView(run, LinearLayout.LayoutParams(dp(92), dp(52)).apply { marginStart = dp(7) })
         add(chatPage, composer)
-        // The composer is never part of a scrolling region. Reduce the decorative
-        // area when the IME or split-screen leaves little vertical space.
-        fun adaptChatHeight() {
-            val compact = input.hasFocus() || (chatPage.height > 0 && chatPage.height < dp(480))
-            val visibility = if (compact) View.GONE else View.VISIBLE
-            for (view in listOf(chatHeading, chatCore, chatStatus, agentSettings)) {
-                if (view.visibility != visibility) view.visibility = visibility
-            }
-        }
-        input.setOnFocusChangeListener { _, _ -> adaptChatHeight() }
-        chatPage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adaptChatHeight() }
         fun prepare(command: String) {
             show(chatPage, chat)
             input.setText(command)
@@ -339,10 +346,7 @@ object DotChatHost {
             workflowEntries.clear()
             externalWorkflowStatus = null
             liveTail = ""
-            workflowOpen = true
-            workflowScroll.visibility = View.VISIBLE
             workflowText.text = "Auftrag wird vorbereitet …"
-            chatStatus.text = "● Auftrag in Bearbeitung"
             run.text = "Stopp"
             run.isEnabled = true
         }
@@ -365,10 +369,8 @@ object DotChatHost {
                 if (state.phase != LoopPhase.RUNNING) {
                     run.text = "Senden"
                     run.isEnabled = true
-                    chatStatus.text = state.lastSummary
                 } else {
                     if (run.isEnabled) run.text = "Stopp"
-                    chatStatus.text = "● Schritt ${state.step}/${state.maxSteps} · " + state.lastSummary
                 }
             }
         }
@@ -392,7 +394,7 @@ object DotChatHost {
                 }
             }
         }
-        add(toolsPage, label("Werkzeuge", 24f, white, true))
+        add(toolsPage, label("Werkzeuge", 18f, white, true))
         val toolSearch = EditText(activity).apply {
             hint = "Werkzeuge suchen"
             setSingleLine()
@@ -408,27 +410,64 @@ object DotChatHost {
         val toolContent = column().apply { setPadding(0, 0, 0, 0) }
         toolScroll.addView(toolContent)
         add(toolsPage, toolScroll, 0, 1f)
-        fun renderTools(query: String) {
-            toolContent.removeAllViews()
-            val filter = query.trim().lowercase(java.util.Locale.ROOT)
-            val matching = DotToolCatalog.tools.filter {
-                (it.title + " " + it.request + " " + it.id).lowercase(java.util.Locale.ROOT).contains(filter)
-            }
-            toolCount.text = matching.size.toString() + " von " + DotToolCatalog.tools.size + " Werkzeuggruppen"
-            for (tool in matching) {
-                add(toolContent, action(tool.title + " · " + tool.steps.size + " Schritte") {
+        val expandedToolSections = mutableSetOf<String>()
+        fun fillToolRows(parent: LinearLayout, tools: List<DotTool>) {
+            for (tool in tools) {
+                val steps = if (tool.steps.size == 1) "1 Schritt" else "${tool.steps.size} Schritte"
+                add(parent, action("${tool.title} · $steps") {
                     (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(toolSearch.windowToken, 0)
                     toolSearch.clearFocus()
                     prepare(tool.request)
                 }, 52)
             }
+        }
+        fun toolSection(key: String, name: String, count: Int, populate: (LinearLayout) -> Unit) {
+            val rows = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), 0, 0, 0)
+            }
+            val toggle = action("") {}
+            toggle.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            toggle.textSize = 14f
+            fun update() {
+                val open = key in expandedToolSections
+                toggle.text = "${if (open) "▾" else "▸"} $name · $count"
+                toggle.contentDescription = "$name, $count, ${if (open) "aufgeklappt" else "zugeklappt"}"
+                rows.visibility = if (open) View.VISIBLE else View.GONE
+            }
+            toggle.setOnClickListener {
+                if (!expandedToolSections.add(key)) expandedToolSections.remove(key)
+                update()
+            }
+            populate(rows)
+            update()
+            add(toolContent, toggle)
+            toolContent.addView(rows, LinearLayout.LayoutParams(-1, -2))
+        }
+        fun renderTools(query: String) {
+            toolContent.removeAllViews()
+            val filter = query.trim().lowercase(java.util.Locale.ROOT)
             if (filter.isEmpty()) {
-                add(toolContent, action("Ubuntu öffnen") { prepare("Starte Ubuntu") }, 52)
-                add(toolContent, action("Ubuntu verlassen") { prepare("exit") }, 52)
-                add(toolContent, action("Arbeitsordner anzeigen") { prepare("pwd") }, 52)
-                add(toolContent, action("GitHub Workspace öffnen") { show(projectsPage, projects) }, 52)
-            } else if (matching.isEmpty()) {
-                add(toolContent, label("Keine passenden Werkzeuge. Andere Suche eingeben.", 14f, muted))
+                toolCount.text = "${DotToolCatalog.tools.size} Werkzeuge · Gruppe zum Öffnen antippen"
+                toolSection("shortcuts", "Schnellzugriff", 3) { rows ->
+                    add(rows, action("Ubuntu öffnen") { prepare("Starte Ubuntu") }, 52)
+                    add(rows, action("Ubuntu verlassen") { prepare("exit") }, 52)
+                    add(rows, action("GitHub Workspace öffnen") { show(projectsPage, projects) }, 52)
+                }
+                val groups = DotToolCatalog.tools.groupBy { DotToolCategory.forTool(it.id) }
+                for (category in DotToolCategory.values()) {
+                    val tools = groups[category] ?: continue
+                    toolSection(category.name, category.title, tools.size) { fillToolRows(it, tools) }
+                }
+            } else {
+                val matching = DotToolCatalog.tools.filter {
+                    (it.title + " " + it.request + " " + it.id).lowercase(java.util.Locale.ROOT).contains(filter)
+                }
+                toolCount.text = if (matching.size == 1) "1 Treffer" else "${matching.size} Treffer"
+                fillToolRows(toolContent, matching)
+                if (matching.isEmpty()) {
+                    add(toolContent, label("Keine passenden Werkzeuge. Andere Suche eingeben.", 14f, muted))
+                }
             }
             toolScroll.scrollTo(0, 0)
         }
@@ -709,7 +748,6 @@ object DotChatHost {
                         plannerEndpoint = endpoint
                         plannerModel = if (endpoint != null) model.text.toString().trim() else null
                         message(if (endpoint != null) "KI-Planer für dieses Gateway aktiviert." else "KI-Planer deaktiviert. Lokale Werkzeuge bleiben verfügbar.")
-                        if (loop.state.value.phase != LoopPhase.RUNNING) chatStatus.text = if (endpoint != null) "Lokale Werkzeuge + optionaler KI-Planer" else "Lokale Agentenwerkzeuge"
                     }
                     key.text.clear()
                 }.show()
@@ -734,7 +772,6 @@ object DotChatHost {
                             run.text = "Senden"
                             externalWorkflowStatus = "Anfrage abgeschlossen"
                             workflowEntries.addLast("[OK] " + title + " abgeschlossen")
-                            chatStatus.text = "Anfrage abgeschlossen"
                             renderWorkflow()
                             done(result)
                         }
@@ -748,7 +785,6 @@ object DotChatHost {
                             val error = SecretRedactor.redact(e.message ?: "Anfrage fehlgeschlagen")
                             externalWorkflowStatus = "Fehler"
                             workflowEntries.addLast("[ERR] " + error)
-                            chatStatus.text = "Anfrage fehlgeschlagen"
                             renderWorkflow()
                             message("Fehler: " + error)
                         }
