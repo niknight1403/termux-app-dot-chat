@@ -93,10 +93,23 @@ class GitHubWorkspaceTest {
         assertEquals(2, steps.size)
         assertEquals("ls -la", steps[0].command)
         assertEquals("pwd", steps[1].command)
-        val dev = DotToolCatalog.resolve("Installiere alle Werkzeuge")!!
+        val dev = DotToolCatalog.resolve("Installiere Entwickler-Toolkit")!!
         assertEquals(4, dev.size)
         assertTrue(dev.first().command.contains("apt update"))
         assertTrue(dev.last().command.contains("git --version"))
+        val all = DotToolCatalog.resolve("Installiere alle Werkzeuge")!!
+        assertEquals(6, all.size)
+        assertEquals(all, DotToolCatalog.resolve("Installiere alle Packs"))
+        assertEquals(all, DotToolCatalog.resolve("Installiere alle Tools"))
+        assertTrue(DotToolCatalog.tools.first { it.id == "all_packs" }.writes)
+        val install = all[2].command
+        for (pkg in listOf("python-pip", "nodejs", "ffmpeg", "imagemagick", "dnsutils", "openjdk-17", "rust", "golang", "sqlite", "nano", "vim", "rsync", "shellcheck", "tmux", "proot-distro")) {
+            assertTrue("Missing package: " + pkg, install.contains(pkg))
+        }
+        assertTrue(all[3].command.contains("proot-distro login ubuntu"))
+        assertTrue(all.last().command.contains("apt-get check"))
+        assertTrue(all.last().command.contains("command -v"))
+        assertTrue(all.none { it.command.contains("npm ci") || it.command.contains("git push") })
         assertTrue(DotToolCatalog.tools.size >= 24)
         assertNull(DotToolCatalog.resolve("Zeige Dateien und danach exit"))
         assertNull(DotToolCatalog.resolve("Zeige Dateien und danach unbekannter Auftrag"))
