@@ -21,47 +21,42 @@ private val muted = Color.rgb(133, 169, 190)
 
 private class QuantumCore(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val motionObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+    private val contentObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) { invalidate() }
     }
-    private fun motionEnabled(): Boolean = try {
+    private fun isAnimationsEnabled(): Boolean = try {
         if (android.os.Build.VERSION.SDK_INT >= 26) android.animation.ValueAnimator.areAnimatorsEnabled()
         else android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     } catch (_: Exception) { true }
+    private fun computeColorCycle(t: Float): Int {
+        val r = cos(t) * 0.5f + 0.5f
+        val g = cos(t + 2f * PI / 3f) * 0.5f + 0.5f
+        val b = cos(t + 4f * PI / 3f) * 0.5f + 0.5f
+        return Color.rgb(
+            (0x07 * r + 0x2a * (1f - r)).toInt(),
+            (0x3c * g + 0x98 * (1f - g)).toInt(),
+            (0x64 * b + 0xc8 * (1f - b)).toInt()
+        )
+    }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
         val r = min(width * .24f, height * .32f)
         if (r <= 0f) return
-        val t = if (motionEnabled()) (android.os.SystemClock.uptimeMillis() % 12000L) / 12000f * 2f * PI.toFloat() else 0f
+        val moving = isAnimationsEnabled()
+        val t = if (moving) (android.os.SystemClock.uptimeMillis() % 12000L) / 12000f * 2f * PI.toFloat() else 0f
+        val glow = computeColorCycle(t)
         paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(x, y, r * 2.2f, intArrayOf(0x4435BFFF, 0x1900BBFF, Color.TRANSPARENT), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
+        paint.shader = RadialGradient(x, y, r * 2.2f, intArrayOf(glow, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(x, y, r * 2.2f, paint)
-        paint.shader = RadialGradient(x-r*.35f, y-r*.45f, r*1.6f, intArrayOf(0xff2a98c8.toInt(), 0xff073c64.toInt(), 0xff020815.toInt()), null, Shader.TileMode.CLAMP)
+        paint.shader = RadialGradient(x-r*.35f, y-r*.45f, r*1.6f, intArrayOf(0xff2a98c8.toInt(), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(x, y, r, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f
         paint.color = cyan
         canvas.drawCircle(x, y, r, paint)
-        paint.color = 0x6633CFFF
-        for (i in -2..2) {
-            val a = i * r / 3f
-            val h = sqrt(max(0f, r*r-a*a))
-            canvas.drawOval(x-h, y+a-r*.12f, x+h, y+a+r*.12f, paint)
-        }
-        for (i in 0..2) {
-            canvas.save()
-            canvas.rotate(i * 60f - 18f, x, y)
-            paint.color = if (i == 1) violet else cyan
-            paint.strokeWidth = 2.5f
-            canvas.drawOval(x-r*1.85f, y-r*.42f, x+r*1.85f, y+r*.42f, paint)
-            paint.style = Paint.Style.FILL
-            canvas.drawCircle(x + cos(t+i*2f)*r*1.85f, y+sin(t+i*2f)*r*.42f, 4f, paint)
-            paint.style = Paint.Style.STROKE
-            canvas.restore()
-        }
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -71,17 +66,38 @@ private class QuantumCore(context: Context) : View(context) {
         paint.textSize = r*.19f
         paint.color = cyan
         canvas.drawText("QUANTUM NEXUS", x, y+r*.4f, paint)
-        if (motionEnabled() && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33L)
+        run {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            for (i in -2..2) {
+                val a = i * r / 3f
+                val h = sqrt(max(0f, r*r-a*a))
+                paint.color = glow
+                canvas.drawOval(x-h, y+a-r*.12f, x+h, y+a+r*.12f, paint)
+            }
+            for (i in 0..2) {
+                canvas.save()
+                canvas.rotate(i * 60f - 18f, x, y)
+                paint.strokeWidth = 2.5f
+                paint.color = if (i == 1) violet else cyan
+                canvas.drawOval(x-r*1.85f, y-r*.42f, x+r*1.85f, y+r*.42f, paint)
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(x + cos(t+i*2f)*r*1.85f, y+sin(t+i*2f)*r*.42f, 4f, paint)
+                paint.style = Paint.Style.STROKE
+                canvas.restore()
+            }
+        }
+        if (moving && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33L)
     }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         context.contentResolver.registerContentObserver(
-            android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, motionObserver
+            android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, contentObserver
         )
         invalidate()
     }
     override fun onDetachedFromWindow() {
-        context.contentResolver.unregisterContentObserver(motionObserver)
+        context.contentResolver.unregisterContentObserver(contentObserver)
         super.onDetachedFromWindow()
     }
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
@@ -180,20 +196,17 @@ object DotChatHost {
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             setBackgroundColor(ink)
         }
-        val titleBlock = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val title = label("Termux DOT Chat", 18f, white, true)
-        val subtitle = label("QUANTUM NEXUS", 11f, cyan, true)
-        titleBlock.addView(title); titleBlock.addView(subtitle)
+        val title = label("Termux DOT Chat", 16f, white, true)
         val home = action("◈") {}
         home.contentDescription = "Quantum Nexus Startseite"
-        header.addView(home, LinearLayout.LayoutParams(dp(46), dp(44)))
-        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+        header.addView(home, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         header.addView(action("⚙") { activity.findViewById<View>(R.id.settings_button).performClick() }.apply {
             contentDescription = "Einstellungen"
-        }, LinearLayout.LayoutParams(dp(46), dp(44)))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(header, 0, LinearLayout.LayoutParams(-1, -2))
 
         val dashboard = column()
@@ -349,6 +362,7 @@ object DotChatHost {
                 background = surface(user, violet)
                 setTextIsSelectable(true)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
+                enforceTouchTargets(this)
             }
             messages.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (user) Gravity.END else Gravity.START
@@ -703,6 +717,7 @@ object DotChatHost {
             report.text = ""
             request({ GitHubWorkspace.load(name, token) }) { openAndClone(it) }
         }, 52)
+        add(projectContent, projectStatus)
 
         val offlineRows = column()
         val projectMemory = activity.getSharedPreferences("dot-local-project-notes-v1", Context.MODE_PRIVATE)
@@ -903,7 +918,6 @@ object DotChatHost {
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Auftrag vorbereiten") { _, _ -> preparePatch(true) }.show()
         }, 52)
-        add(projectContent, projectStatus)
         add(projectContent, report)
         add(projectContent, label("LOKALER WORKSPACE", 12f, muted, true))
         add(projectContent, label("Private Klone benötigen separat gh auth login in der Shell. Tokens werden nicht an die Shell übergeben. Befehle vor dem Senden prüfen.", 12f, muted))

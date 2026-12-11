@@ -126,7 +126,7 @@ def ensure_chat():
 
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
-find(text("QUANTUM NEXUS"))
+find(text("Termux DOT Chat"))
 capture_screenshot("before-dashboard-shell-narrow")
 tap(lambda a: a.get("content-desc") == "Quantum Nexus Startseite")
 find(text("DEIN WORKSPACE"))
@@ -265,15 +265,6 @@ failed = find(lambda a: "[ERR]" in a.get("text", "") and "[STEP 2/3]" in a.get("
 assert "[STEP 3/3]" not in failed["text"]
 assert "Exit-Code 1" in failed["text"]
 
-# No Ollama daemon is started by this CI fixture. Verify that a real failed
-# loopback connection becomes an actionable chat error, never a success.
-type_command("Teste Ollama offline")
-if find(workflow)["text"].startswith("▸"):
-    tap(workflow)
-find(lambda a: "Kein lokaler Ollama-Dienst" in a.get("text", "") and
-     "Exit-Code 7" in a.get("text", ""), timeout=90)
-print("Ollama no-listener diagnosis verified in the Android chat", flush=True)
-
 github_tab_for_workspace = lambda a: a.get("text", "").endswith("GitHub")
 tap(github_tab_for_workspace)
 tap(text("owner/repository oder GitHub-URL"))
@@ -368,3 +359,14 @@ find(not_stored)
 restart_to_github()
 find(not_stored)
 print("Local GitHub token storage verified after process restart and removal", flush=True)
+
+# Isolate this check from the online workspace flow with a fresh app process.
+ensure_chat()
+# No Ollama daemon is started by this CI fixture. Verify that a real failed
+# loopback connection becomes an actionable chat error, never a success.
+type_command("Teste Ollama offline")
+if find(workflow)["text"].startswith("▸"):
+    tap(workflow)
+find(lambda a: "Kein lokaler Ollama-Dienst" in a.get("text", "") and
+     "Exit-Code 7" in a.get("text", ""), timeout=90)
+print("Ollama no-listener diagnosis verified in the Android chat", flush=True)
