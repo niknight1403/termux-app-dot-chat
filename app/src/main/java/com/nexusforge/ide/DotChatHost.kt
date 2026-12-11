@@ -694,6 +694,16 @@ object DotChatHost {
             startWorkspace(GitHubWorkspace.cloneCommand(p), "Lokalen Workspace vorbereiten: " + p.fullName)
         }
 
+        add(projectContent, action("Repository öffnen") {
+            val name = repoField.text.toString()
+            val token = githubToken()
+            selected = null
+            sourceReview = null
+            proposedPatch = null
+            report.text = ""
+            request({ GitHubWorkspace.load(name, token) }) { openAndClone(it) }
+        }, 52)
+
         val offlineRows = column()
         val projectMemory = activity.getSharedPreferences("dot-local-project-notes-v1", Context.MODE_PRIVATE)
         fun showOfflineProjects(names: List<String>) {
@@ -760,15 +770,6 @@ object DotChatHost {
                 projectStatus.text = "${list.size} Projekte geladen (max. 500)"
                 for (p in list) add(resultList, action(p.fullName) { openAndClone(p) }, 48)
             }
-        }, 52)
-        add(projectContent, action("Repository öffnen") {
-            val name = repoField.text.toString()
-            val token = githubToken()
-            selected = null
-            sourceReview = null
-            proposedPatch = null
-            report.text = ""
-            request({ GitHubWorkspace.load(name, token) }) { openAndClone(it) }
         }, 52)
         add(projectContent, action("Projekt analysieren & Vorschläge") {
             val p = selected
