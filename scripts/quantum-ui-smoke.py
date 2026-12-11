@@ -54,10 +54,11 @@ def contains(value):
 def rid(value):
     return lambda a: a.get("resource-id") == "com.termux:id/" + value
 
-def type_command(command):
+def type_command(command, *, ime_variant=None):
     tap(text("Auftrag eingeben …"))
     adb("shell", "input", "text", command.replace(" ", "%s"))
-    find(text(command))
+    expected = (command,) if ime_variant is None else (command, ime_variant)
+    find(lambda node: node.get("text") in expected)
     tap(text("Senden"))
 
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
@@ -95,7 +96,10 @@ assert "[STEP 3/3]" not in failed["text"]
 assert "Exit-Code 1" in failed["text"]
 
 # Public read-only live GitHub API operation from the same chat.
-type_command("lade jetzt mein Github Repositery Projekt octocat/Hello-World zum weiterentwickeln")
+# The Android keyboard may correct this specific spelling before Send.
+# Both inputs must still open the same real public repository below.
+request = "lade jetzt mein Github Repositery Projekt octocat/Hello-World zum weiterentwickeln"
+type_command(request, ime_variant=request.replace("Repositery", "Repository", 1))
 find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
 
 tap(rid("orbit_shell"))
