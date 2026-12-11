@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DotCommandPlannerTest {
+    @Test fun startupMaintenanceIsRateLimitedAndKeepsExistingPackages() {
+        val hour = 3_600_000L
+        val attempt = 50 * hour
+        assertTrue(DotToolMaintenance.due(attempt, 0, 0))
+        assertFalse(DotToolMaintenance.due(attempt + hour - 1, attempt, 0))
+        assertTrue(DotToolMaintenance.due(attempt + hour, attempt, 0))
+        assertFalse(DotToolMaintenance.due(attempt + 24 * hour - 1, attempt, attempt + 1))
+        assertTrue(DotToolMaintenance.due(attempt + 24 * hour, attempt, attempt + 1))
+        val script = DotToolMaintenance.script()
+        assertTrue(script.contains("--no-remove --with-new-pkgs -y upgrade"))
+        assertTrue(script.contains("--force-confold"))
+        assertTrue(script.contains("dpkg-query"))
+        assertTrue(script.contains("ffmpeg -version"))
+        assertTrue(script.contains("magick -version"))
+        assertFalse(script.contains("--allow-unauthenticated"))
+        assertEquals(DotToolMaintenance.packages.size, DotToolMaintenance.packages.distinct().size)
+    }
+
     @Test fun receiptAcceptsExactNonceWithTerminalPaddingAndRealExitCode() {
         val receipt = DotShellReceipt("ad4cbbcc41dd")
         assertNull(receipt.completion(receipt.wrap("true")))

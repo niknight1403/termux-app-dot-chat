@@ -410,6 +410,31 @@ object DotChatHost {
         val toolContent = column().apply { setPadding(0, 0, 0, 0) }
         toolScroll.addView(toolContent)
         add(toolsPage, toolScroll, 0, 1f)
+        fun openStartupAutopilot() {
+            val enabled = DotStartupAutopilot.enabled(activity)
+            val dialog = android.app.AlertDialog.Builder(activity)
+                .setTitle("Start-Autopilot")
+                .setMessage(
+                    "Status: ${DotStartupAutopilot.summary(activity)}\n\n" +
+                    "Prüft beim App-Start die vorhandenen Termux-Pakete und ergänzt fehlende Entwickler- und Medienwerkzeuge. " +
+                    "Nur bei ungetaktetem Internet und mindestens 3 GiB freiem Speicher. " +
+                    "Keine fremden Plugins oder Android-Apps; bestehende Paketkonfigurationen bleiben erhalten."
+                )
+                .setNegativeButton("Schließen", null)
+            if (enabled) {
+                dialog.setNeutralButton("Ausschalten") { _, _ ->
+                    DotStartupAutopilot.setEnabled(activity, false)
+                    openStartupAutopilot()
+                }
+                dialog.setPositiveButton("Status aktualisieren") { _, _ -> openStartupAutopilot() }
+            } else {
+                dialog.setPositiveButton("Automatische Wartung erlauben") { _, _ ->
+                    DotStartupAutopilot.setEnabled(activity, true)
+                    openStartupAutopilot()
+                }
+            }
+            dialog.show()
+        }
         val expandedToolSections = mutableSetOf<String>()
         fun fillToolRows(parent: LinearLayout, tools: List<DotTool>) {
             for (tool in tools) {
@@ -449,7 +474,8 @@ object DotChatHost {
             val filter = query.trim().lowercase(java.util.Locale.ROOT)
             if (filter.isEmpty()) {
                 toolCount.text = "${DotToolCatalog.tools.size} Werkzeuge · Gruppe zum Öffnen antippen"
-                toolSection("shortcuts", "Schnellzugriff", 3) { rows ->
+                toolSection("shortcuts", "Schnellzugriff", 4) { rows ->
+                    add(rows, action("Start-Autopilot") { openStartupAutopilot() }, 52)
                     add(rows, action("Ubuntu öffnen") { prepare("Starte Ubuntu") }, 52)
                     add(rows, action("Ubuntu verlassen") { prepare("exit") }, 52)
                     add(rows, action("GitHub Workspace öffnen") { show(projectsPage, projects) }, 52)
