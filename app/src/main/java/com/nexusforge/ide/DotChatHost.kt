@@ -459,13 +459,15 @@ object DotChatHost {
         add(toolsPage, toolScroll, 0, 1f)
         fun openStartupAutopilot() {
             val enabled = DotStartupAutopilot.enabled(activity)
+            val firstSetup = DotStartupAutopilot.firstSetup(activity)
             val dialog = android.app.AlertDialog.Builder(activity)
                 .setTitle("Start-Autopilot")
                 .setMessage(
                     "Status: ${DotStartupAutopilot.summary(activity)}\n\n" +
-                    "Prüft beim App-Start die vorhandenen Termux-Pakete und ergänzt fehlende Entwickler- und Medienwerkzeuge. " +
+                    (if (firstSetup) "Einrichtung: Fehlende Werkzeuge werden beim Öffnen einmalig ergänzt. " else
+                        "Die laufende Wartung ist optional. ") +
                     "Nur bei ungetaktetem Internet und mindestens 3 GiB freiem Speicher. " +
-                    "Keine fremden Plugins oder Android-Apps; bestehende Paketkonfigurationen bleiben erhalten."
+                    "GitHub-Konten, KI-Modelle, fremde Plugins und Linux-Distributionen werden nicht automatisch eingerichtet."
                 )
                 .setNegativeButton("Schließen", null)
             if (enabled) {

@@ -180,26 +180,21 @@ adb("shell", "settings", "put", "system", "accelerometer_rotation", "1")
 adb("shell", "settings", "put", "system", "font_scale", "1.0")
 adb("shell", "wm", "size", "reset")
 adb("shell", "wm", "density", "reset")
-adb("shell", "am", "force-stop", "com.termux")
-adb("shell", "am", "start", "-W", "-n", "com.termux/.app.TermuxActivity")
-time.sleep(8)
 ensure_chat()
 tap(lambda a: a.get("text", "").endswith("Tools"))
 find(text("Werkzeuge"))
 quick_section = lambda a: a.get("content-desc", "").startswith("Schnellzugriff, ")
 tap(quick_section)
 tap(text("Start-Autopilot"))
-find(contains("Status: Aus."))
-find(text_casefold("Automatische Wartung erlauben"))
-tap(text_casefold("Automatische Wartung erlauben"))
 autopilot_deadline = time.monotonic() + 30 * 60
 last_autopilot_log = 0.0
 while time.monotonic() < autopilot_deadline:
     message = dialog_message()
     state = message.partition("\n")[0].removeprefix("Status: ").strip()
     if "Werkzeugpakete geprüft." in state:
-        print("Isolated Termux autopilot verified installed packages and tool versions", flush=True)
-        tap(text_casefold("Ausschalten"))
+        assert "Ollama ist installiert; kein Modell wurde geladen." in state, state
+        find(text_casefold("Automatische Wartung erlauben"))
+        print("First-start Termux tool provisioning verified without opt-in or manual commands", flush=True)
         tap(text_casefold("Schließen"))
         break
     failures = (
