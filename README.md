@@ -1,6 +1,10 @@
 # termux-app-dot-chat
 
-Android-Fork von Termux mit Orbit Nexus und lokaler DOT-Shell-Steuerung. Die folgenden Hinweise stammen aus dem Termux-Projekt.
+Android-Fork von Termux mit Orbit Nexus und lokaler DOT-Shell-Steuerung.
+
+Im DOT-Chat kannst du beispielsweise `lade jetzt mein Github Repositery Projekt Agentforge2 zum weiterentwickeln` schreiben. Ein Kurzname wird in deiner verbundenen GitHub-Projektliste gesucht. Für ein öffentliches Repository geht auch ohne Anmeldung `Lade Repository niknight1403/Agentforge2`. **Laden** öffnet die Projektansicht; **Klone Repository …** legt ausdrücklich eine lokale Arbeitskopie an. Der Zusatz „zum Weiterentwickeln“ startet keine Shell-Befehle und ändert keinen Code.
+
+Die folgenden Hinweise stammen aus dem Termux-Projekt.
 
 [![Build status](https://github.com/termux/termux-app/workflows/Build/badge.svg)](https://github.com/termux/termux-app/actions)
 [![Testing status](https://github.com/termux/termux-app/workflows/Unit%20tests/badge.svg)](https://github.com/termux/termux-app/actions)
