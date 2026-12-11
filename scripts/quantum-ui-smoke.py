@@ -269,8 +269,14 @@ assert "Exit-Code 1" in failed["text"]
 # The Android keyboard may correct this specific spelling before Send.
 # Both inputs must still open the same real public repository below.
 request = "lade jetzt mein Github Repositery Projekt niknight1403/Agentforge2 zum weiterentwickeln"
+type_command("Zeige Git Verlauf")
+find(contains("Noch kein GitHub-Projekt"), timeout=20)
 type_command(request, ime_variant=request.replace("Repositery", "Repository", 1))
 find(contains("Repository geladen: niknight1403/Agentforge2"), timeout=90)
+type_command("Zeige Git Verlauf")
+find(lambda a: "GitHub-Verlauf: niknight1403/Agentforge2" in a.get("text", "") and
+     re.search(r"\n[0-9a-f]{10} \S", a.get("text", "")), timeout=90)
+print("GitHub commit history verified without a local checkout", flush=True)
 
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))
