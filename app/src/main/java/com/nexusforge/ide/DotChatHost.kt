@@ -761,6 +761,9 @@ object DotChatHost {
             if (name == null) return current ?: error("Repository angeben, z. B. Lade Repository owner/name.")
             val full = GitHubWorkspace.normalize(name)
             if (full != null) return GitHubWorkspace.load(full, token)
+            require(token.isNotBlank()) {
+                "Für Projektnamen ohne Besitzer melde dich bei GitHub an oder verwende owner/name (z. B. Lade Repository octocat/Hello-World)."
+            }
             val matches = GitHubWorkspace.list(token).filter { it.fullName.substringAfter('/').equals(name, true) }
             require(matches.size == 1) { if (matches.isEmpty()) "Projekt nicht gefunden. owner/name eingeben." else "Mehrere Projekte mit diesem Namen. owner/name eingeben." }
             return matches.first()

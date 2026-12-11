@@ -122,4 +122,36 @@ class GitHubWorkspaceTest {
             DotProjectIntent.parse("Klone Repository owner/repo"))
         assertNull(DotProjectIntent.parse("Lade Repository owner/repo; false"))
     }
+
+    @Test fun naturalLoadRequestsAllowPolitenessAndPurpose() {
+        val expected = DotProjectIntent(ProjectOperation.OPEN, "Agentforge2")
+        for (request in listOf(
+            "lade jetzt mein Github Repositery Projekt Agentforge2 zum weiterentwickeln",
+            "Bitte lade jetzt mein GitHub-Repository Agentforge2 zur Weiterentwicklung.",
+            "öffne bitte das GitHub-Projekt Agentforge2 um es weiterzuentwickeln",
+            "Kannst du mir bitte mein GitHub-Projekt Agentforge2 öffnen?",
+            "  Lade   jetzt   mein GitHub Projekt Agentforge2 bitte!  "
+        )) assertEquals(request, expected, DotProjectIntent.parse(request))
+
+        assertEquals(DotProjectIntent(ProjectOperation.OPEN, "niknight1403/Agentforge2"),
+            DotProjectIntent.parse("Lade jetzt mein GitHub-Projekt https://github.com/niknight1403/Agentforge2.git zum Weiterentwickeln"))
+        assertEquals(DotProjectIntent(ProjectOperation.CLONE, "niknight1403/Agentforge2"),
+            DotProjectIntent.parse("Klone jetzt Repository niknight1403/Agentforge2 zur Weiterentwicklung"))
+        assertEquals(DotProjectIntent(ProjectOperation.LIST),
+            DotProjectIntent.parse("Bitte zeige mir jetzt meine GitHub Projekte"))
+    }
+
+    @Test fun naturalProjectRequestsRejectUnrecognizedTailsAndInvalidTargets() {
+        for (request in listOf(
+            "lade jetzt mein Github Repositery Projekt Agentforge2 und pushe auf main",
+            "lade jetzt mein Github Repositery Projekt Agentforge2 zum weiterentwickeln; false",
+            "lade jetzt Repository owner/repo && pwd",
+            "lade jetzt Repository https://example.com/owner/repo zum weiterentwickeln",
+            "lade jetzt Repository owner/../repo zum weiterentwickeln",
+            "lade jetzt Repository owner/repo\u0000",
+            "lade jetzt Repository owner/repo\npwd",
+            "lade jetzt Repository https://github.com/owner/repo?x=1",
+            "aktualisiere jetzt Repository owner/repo zum weiterentwickeln"
+        )) assertNull(request, DotProjectIntent.parse(request))
+    }
 }

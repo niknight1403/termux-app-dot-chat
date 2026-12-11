@@ -95,7 +95,7 @@ assert "[STEP 3/3]" not in failed["text"]
 assert "Exit-Code 1" in failed["text"]
 
 # Public read-only live GitHub API operation from the same chat.
-type_command("Lade Repository octocat/Hello-World")
+type_command("lade jetzt mein Github Repositery Projekt octocat/Hello-World zum weiterentwickeln")
 find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
 
 tap(rid("orbit_shell"))
