@@ -727,11 +727,20 @@ object DotChatHost {
             }
         }, 52)
         val gatewayField = field("HTTPS-Modell-Gateway, z. B. https://…/v1")
-        val modelField = field("Modellname (frei konfigurierbar)")
+        val modelField = field("Modellname: free / local für Route Hunter")
         val modelKeyField = field("Modell-API-Key (nur Sitzung)", true)
         add(projectContent, gatewayField, 52)
         add(projectContent, modelField, 52)
         add(projectContent, modelKeyField, 52)
+        add(projectContent, label("Free Route Hunter: HTTPS-Adresse mit /v1, Modell free oder local und separater Router-Key. Der Test sendet keine Projektdateien.", 12f, muted))
+        add(projectContent, action("Kostenlose Modellroute testen") {
+            val gateway = gatewayField.text.toString().trim()
+            val model = modelField.text.toString().trim()
+            val key = modelKeyField.text.toString().trim()
+            request({ CodeReviewClient.probeHunter(gateway, model, key) }) { alias ->
+                projectStatus.text = "Kostenlose Modellantwort bestätigt (" + alias + ")."
+            }
+        }, 52)
         add(projectContent, action("Stichprobe mit KI analysieren") {
             val review = sourceReview
             val gateway = gatewayField.text.toString().trim()
