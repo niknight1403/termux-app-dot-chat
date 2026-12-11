@@ -679,14 +679,21 @@ object DotChatHost {
             repoField.setText(p.fullName)
             report.text = p.fullName + "\n" + (if (p.privateRepo) "Privat" else "Öffentlich") + " · " + p.defaultBranch + "\n" + p.language + "\n" + p.description
         }
-        add(projectContent, action("Meine GitHub-Projekte laden") {
-            val token = githubToken()
-            request({ GitHubWorkspace.list(token) }) { list ->
-                resultList.removeAllViews()
-                projectStatus.text = "${list.size} Projekte geladen (max. 500)"
-                for (p in list) add(resultList, action(p.fullName) { displayProject(p) }, 48)
+        fun startWorkspace(command: String, announcement: String) {
+            if (busy || loop.state.value.phase == LoopPhase.RUNNING) {
+                projectStatus.text = "Bitte den laufenden Auftrag beenden lassen."
+                return
             }
-        }, 52)
+            show(chatPage, chat)
+            message(announcement)
+            beginWorkflow()
+            loop.start(command, ::onAgentLog)
+        }
+        fun openAndClone(p: GitHubProject) {
+            displayProject(p)
+            startWorkspace(GitHubWorkspace.cloneCommand(p), "Lokalen Workspace vorbereiten: " + p.fullName)
+        }
+
         add(projectContent, action("Repository öffnen") {
             val name = repoField.text.toString()
             val token = githubToken()
@@ -694,7 +701,79 @@ object DotChatHost {
             sourceReview = null
             proposedPatch = null
             report.text = ""
-            request({ GitHubWorkspace.load(name, token) }) { displayProject(it) }
+            request({ GitHubWorkspace.load(name, token) }) { openAndClone(it) }
+        }, 52)
+
+        val offlineRows = column()
+        val projectMemory = activity.getSharedPreferences("dot-local-project-notes-v1", Context.MODE_PRIVATE)
+        fun showOfflineProjects(names: List<String>) {
+            offlineRows.removeAllViews()
+            if (names.isEmpty()) add(offlineRows, label("Noch keine lokalen Projekte vorhanden.", 13f, muted))
+            for (name in names) add(offlineRows, action(name) {
+                val note = field("Projektnotiz")
+                note.setSingleLine(false)
+                note.minLines = 3
+                note.filters = arrayOf(android.text.InputFilter.LengthFilter(4000))
+                note.setText(projectMemory.getString(name, "").orEmpty())
+                android.app.AlertDialog.Builder(activity)
+                    .setTitle(name)
+                    .setMessage("Projekt-Gedächtnis · lokale Notiz. Keine Schlüssel oder Tokens eingeben.")
+                    .setView(note)
+                    .setPositiveButton("Notiz speichern") { _, _ ->
+                        projectMemory.edit().putString(name, note.text.toString()).apply()
+                    }
+                    .setNeutralButton("Lokal öffnen") { _, _ ->
+                        startWorkspace(GitHubWorkspace.openLocalCommand(name), "Offline-Workspace öffnen: " + name)
+                    }
+                    .setNegativeButton("Schließen", null).show()
+            }, 52)
+        }
+        add(projectContent, action("Offline-Projekte anzeigen") {
+            request(GitHubWorkspace::localProjects) { names ->
+                showOfflineProjects(names)
+                projectStatus.text = names.size.toString() + " lokale Projekte"
+                // Bring newly loaded projects into view, including after process restart.
+                projectScroll.post {
+                    if (projectScroll.isShown) projectScroll.smoothScrollTo(0, offlineRows.top)
+                }
+            }
+        }, 52)
+        add(projectContent, offlineRows)
+        fun newProject(publish: Boolean) {
+            val name = field(if (publish) "owner/repository" else "Projektname")
+            val dialog = android.app.AlertDialog.Builder(activity)
+                .setTitle(if (publish) "Privates GitHub-Repository anlegen" else "Neues lokales Projekt")
+                .setMessage(if (publish) "Erstellt ein leeres privates Repository auf GitHub und klont es lokal. Erfordert gh auth login und Berechtigung. Kein Commit oder Push." else "Legt ein leeres Git-Repository auf diesem Gerät an. Kein Internet und keine Veröffentlichung nötig.")
+                .setView(name)
+                .setPositiveButton("Anlegen", null)
+                .setNegativeButton("Abbrechen", null).create()
+            dialog.setOnShowListener {
+                dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    try {
+                        val input = name.text.toString().trim()
+                        val command = GitHubWorkspace.createWorkspaceCommand(input, publish)
+                        if (busy || loop.state.value.phase == LoopPhase.RUNNING) {
+                            name.error = "Bitte den laufenden Auftrag beenden lassen."
+                        } else {
+                            dialog.dismiss()
+                            startWorkspace(command, "Neues Projekt anlegen: " + input)
+                        }
+                    } catch (e: IllegalArgumentException) {
+                        name.error = e.message ?: "Ungültiger Projektname."
+                    }
+                }
+            }
+            dialog.show()
+        }
+        add(projectContent, action("Neues lokales Projekt") { newProject(false) }, 52)
+        add(projectContent, action("Privates GitHub-Repo anlegen") { newProject(true) }, 52)
+        add(projectContent, action("Meine GitHub-Projekte laden") {
+            val token = githubToken()
+            request({ GitHubWorkspace.list(token) }) { list ->
+                resultList.removeAllViews()
+                projectStatus.text = "${list.size} Projekte geladen (max. 500)"
+                for (p in list) add(resultList, action(p.fullName) { openAndClone(p) }, 48)
+            }
         }, 52)
         add(projectContent, action("Projekt analysieren & Vorschläge") {
             val p = selected
@@ -827,6 +906,17 @@ object DotChatHost {
             }, 52)
         }
         projectAction("Projekt lokal klonen") { GitHubWorkspace.cloneCommand(it) }
+        add(projectContent, action("npm-Abhängigkeiten vorbereiten") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else android.app.AlertDialog.Builder(activity)
+                .setTitle("Abhängigkeiten herunterladen?")
+                .setMessage("Nur npm mit Lockdatei und öffentlicher npm-Registry. Installationsskripte bleiben deaktiviert. Dieser Schritt braucht Internet; andere Stacks werden nicht ungeprüft installiert.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Vorbereiten") { _, _ ->
+                    startWorkspace(GitHubWorkspace.npmOfflinePrepareCommand(p.fullName), "npm-Abhängigkeiten vorbereiten: " + p.fullName)
+                }.show()
+        }, 52)
         projectAction("Lokalen Git-Status prüfen") { GitHubWorkspace.statusCommand(it.fullName) }
         projectAction("Nach Updates suchen (git fetch)") { GitHubWorkspace.fetchCommand(it.fullName) }
         projectAction("Lokales Update (nur Fast-forward)") { GitHubWorkspace.updateCommand(it.fullName) }
@@ -953,7 +1043,25 @@ object DotChatHost {
             if (intent != null) {
                 val token = githubToken()
                 val current = selected
-                if (intent.operation == ProjectOperation.HISTORY) {
+                if (intent.operation == ProjectOperation.LOCAL_STATUS) {
+                    if (current == null) message("Noch kein GitHub-Projekt gewählt. Öffne zuerst ein Repository im GitHub-Tab, um seinen lokalen Git-Status zu prüfen.")
+                    else {
+                        externalWorkflowStatus = null
+                        loop.start(GitHubWorkspace.statusCommand(current.fullName), ::onAgentLog)
+                    }
+                } else if (intent.operation == ProjectOperation.AUDIT || intent.operation == ProjectOperation.REPAIR) {
+                    if (current == null) {
+                        message("Noch kein GitHub-Projekt gewählt. Öffne das betroffene Repository und sende den Auftrag erneut.")
+                    } else {
+                        chatRequest("Projekt-Diagnose starten", { GitHubWorkspace.diagnose(current, token) }) { diagnosis ->
+                            report.text = diagnosis
+                            if (intent.operation == ProjectOperation.REPAIR) {
+                                patchTask.setText(intent.task.orEmpty())
+                                message(diagnosis + "\n\nReparaturauftrag im GitHub Workspace vorbereitet. Keine Dateien geändert. Für einen Patch: Quelltext-Stichprobe prüfen.")
+                            } else message(diagnosis)
+                        }
+                    }
+                } else if (intent.operation == ProjectOperation.HISTORY) {
                     if (intent.name == null && current == null) {
                         message("Noch kein GitHub-Projekt gewählt. Öffne ein Repository im GitHub-Tab oder schreibe: Zeige Git Verlauf von owner/repository.")
                     } else {
@@ -968,7 +1076,7 @@ object DotChatHost {
                 } else if (intent.operation == ProjectOperation.LIST) {
                     chatRequest("GitHub-Projektliste laden", { GitHubWorkspace.list(token) }) { list ->
                         resultList.removeAllViews()
-                        for (p in list) add(resultList, action(p.fullName) { displayProject(p) }, 48)
+                        for (p in list) add(resultList, action(p.fullName) { openAndClone(p) }, 48)
                         val result = list.take(35).joinToString("\n") { it.fullName }
                         message("${list.size} Projekte geladen:\n" + result + if (list.size > 35) "\nWeitere Projekte im GitHub Workspace." else "")
                     }
