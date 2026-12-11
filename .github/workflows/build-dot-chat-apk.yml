@@ -163,7 +163,7 @@ jobs:
 
       - name: Android 16 APK Installations- und Starttest
         env:
-          DOT_REAL_OLLAMA: ${{ inputs.build_type != 'release' && (inputs.ollama_live || (github.event.pull_request.number == 21 && github.event.pull_request.head.repo.full_name == github.repository)) && '1' || '0' }}
+          DOT_REAL_OLLAMA: ${{ inputs.build_type != 'release' && (inputs.ollama_live || ((github.event.pull_request.number == 21 || github.event.pull_request.number == 25) && github.event.pull_request.head.repo.full_name == github.repository)) && '1' || '0' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
