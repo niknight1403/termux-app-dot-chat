@@ -375,6 +375,22 @@ public final class ExtraKeysView extends GridLayout {
 
 
 
+    // The toolbar has horizontal margins. Leave a small rounding reserve when
+    // distributing its width and wrap rather than dropping configured keys.
+    public static ExtraKeyButton[][] layoutRows(ExtraKeysInfo info, int screenWidthDp) {
+        if (info == null) return new ExtraKeyButton[0][];
+        ExtraKeyButton[][] matrix = info.getMatrix();
+        if (screenWidthDp <= 0) return matrix;
+        int columns = Math.max(1, (screenWidthDp - 12) / 49);
+        ArrayList<ExtraKeyButton[]> rows = new ArrayList<>();
+        for (ExtraKeyButton[] row : matrix) {
+            for (int first = 0; first < row.length; first += columns) {
+                rows.add(java.util.Arrays.copyOfRange(row, first, Math.min(first + columns, row.length)));
+            }
+        }
+        return rows.toArray(new ExtraKeyButton[0][]);
+    }
+
     /**
      * Reload this instance of {@link ExtraKeysView} with the info passed in {@code extraKeysInfo}.
      *
@@ -392,7 +408,7 @@ public final class ExtraKeysView extends GridLayout {
 
         removeAllViews();
 
-        ExtraKeyButton[][] buttons = extraKeysInfo.getMatrix();
+        ExtraKeyButton[][] buttons = layoutRows(extraKeysInfo, getResources().getConfiguration().screenWidthDp);
 
         setRowCount(buttons.length);
         setColumnCount(maximumLength(buttons));

@@ -538,10 +538,22 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (terminalToolbarViewPager == null) return;
 
         ViewGroup.LayoutParams layoutParams = terminalToolbarViewPager.getLayoutParams();
-        layoutParams.height = Math.round(mTerminalToolbarDefaultHeight *
-            (mTermuxTerminalExtraKeys.getExtraKeysInfo() == null ? 0 : mTermuxTerminalExtraKeys.getExtraKeysInfo().getMatrix().length) *
-            mProperties.getTerminalToolbarHeightScaleFactor());
+        int rows = ExtraKeysView.layoutRows(mTermuxTerminalExtraKeys.getExtraKeysInfo(),
+            getResources().getConfiguration().screenWidthDp).length;
+        int minRowHeight = (int) Math.ceil(48 * getResources().getDisplayMetrics().density);
+        layoutParams.height = rows * Math.max(minRowHeight,
+            Math.round(mTerminalToolbarDefaultHeight * mProperties.getTerminalToolbarHeightScaleFactor()));
         terminalToolbarViewPager.setLayoutParams(layoutParams);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (mTermuxTerminalExtraKeys == null) return;
+        setTerminalToolbarHeight();
+        if (mExtraKeysView != null) {
+            mExtraKeysView.reload(mTermuxTerminalExtraKeys.getExtraKeysInfo(), mTerminalToolbarDefaultHeight);
+        }
     }
 
     public void toggleTerminalToolbar() {
