@@ -4,25 +4,32 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Keep in sync with non-adaptive ic_launcher.xml -->
+    <!-- Orbit-Nexus App-Icon: einfaches Orbit-Symbol, auch klein erkennbar.
+         Ein zentraler Planet (Violett) wird von einem Orbit-Ring (Cyan)
+         umkreist. Keine feinen Details, die bei kleinen Darstellungen
+         verschwimmen würden. -->
+    <!-- Orbit-Ring (dezent, farbkodiert) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,38
-                          h6
-                          l12,16
-                          l-12,16
-                          h-6
-                          l12,-16
-                          "
-        />
+        android:fillColor="@color/orbit_cyan"
+        android:pathData="M54,54
+                          m-34,0
+                          a34,34 0 1,0 68,0
+                          a34,34 0 1,0 -68,0" />
 
+    <!-- Planet (Zentrum) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M56,66
-                          h18
-                          v4
-                          h-18
-                          "
-        />
+        android:fillColor="@color/orbit_violet"
+        android:pathData="M54,54
+                          m-11,0
+                          a11,11 0 1,0 22,0
+                          a11,11 0 1,0 -22,0" />
+
+    <!-- kleiner Lichtpunkt auf dem Orbit -->
+    <path
+        android:fillColor="@color/orbit_text"
+        android:pathData="M78,54
+                          m-3,0
+                          a3,3 0 1,0 6,0
+                          a3,3 0 1,0 -6,0" />
 
 </vector>
