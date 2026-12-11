@@ -154,4 +154,14 @@ class GitHubWorkspaceTest {
             "aktualisiere jetzt Repository owner/repo zum weiterentwickeln"
         )) assertNull(request, DotProjectIntent.parse(request))
     }
+    @Test fun combinedGitHubRequestsLoadAdviceOrPrepareAReviewDraft() {
+        val prefix = "lade jetzt mein Github Repositery Projekt Agentforge2 zum weiterentwickeln"
+        assertEquals(DotProjectIntent(ProjectOperation.ANALYZE, "Agentforge2"),
+            DotProjectIntent.parse("$prefix und gebe mir Tipps"))
+        assertEquals(DotProjectIntent(ProjectOperation.DRAFT, "Agentforge2", "implementiere eine kompakte Navigation"),
+            DotProjectIntent.parse("$prefix und implementiere eine kompakte Navigation"))
+        assertNull(DotProjectIntent.parse("$prefix und pushe auf main"))
+        assertNull(DotProjectIntent.parse("implementiere eine kompakte Navigation"))
+    }
+
 }

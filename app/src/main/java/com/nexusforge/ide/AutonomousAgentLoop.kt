@@ -50,6 +50,22 @@ object DotCommandPlanner {
     }
 }
 
+/** A short, per-step sentinel: shell input echoes never contain the complete line. */
+internal class DotShellReceipt(private val id: String) {
+    val begin = "D+B:$id"
+    private val marker = "D+E:$id:"
+    private val result = Regex("(?m)^[ \\t]*" + Regex.escape(marker) + "([0-9]{1,3})[ \\t]*\\r?$")
+
+    fun wrap(command: String): String {
+        val quoted = "'" + command.replace("'", "'\\''") + "'"
+        return "printf '\\r\\n%s%s\\r\\n' 'D+B:' '$id'; eval $quoted; " +
+            "printf '\\r\\n%s%s:%d\\r\\n' 'D+E:' '$id' \"$?\""
+    }
+
+    fun completion(transcript: String): MatchResult? =
+        result.findAll(transcript).lastOrNull { it.groupValues[1].toInt() in 0..255 }
+}
+
 class AutonomousAgentLoop(
     private val sessionBridge: TermuxSessionBridge,
     private val redactor: SecretRedactor = SecretRedactor
@@ -117,13 +133,8 @@ class AutonomousAgentLoop(
                     onLog("[STEP $number/${steps.size}] " + step.title)
                     onLog("[CMD] " + redactor.redact(step.command))
                     val id = UUID.randomUUID().toString().replace("-", "").take(12)
-                    val startMarker = "__DOT_BEGIN_" + id + "__"
-                    val endMarker = "__DOT_END_" + id + "__"
-                    val resultPattern = Regex("(?m)^" + Regex.escape(endMarker) + "([0-9]{1,3})[ \\t]*$")
-                    val quoted = "'" + step.command.replace("'", "'\\''") + "'"
-                    val payload = "printf '\\n%s%s\\n' '__DOT_BEGIN_' '" + id + "__'; eval " + quoted +
-                        "; printf '\\n%s%s%d\\n' '__DOT_END_' '" + id + "__' \"" + '$' + "?\""
-                    session.write(payload + "\n")
+                    val receipt = DotShellReceipt(id)
+                    session.write(receipt.wrap(step.command) + "\n")
                     var output = ""
                     val result = withTimeoutOrNull(30 * 60 * 1000L) {
                         var found: Int? = null
@@ -131,10 +142,10 @@ class AutonomousAgentLoop(
                         var lastLog = 0L
                         while (isActive && found == null) {
                             val transcript = session.emulator?.screen?.transcriptText.orEmpty()
-                            val end = resultPattern.find(transcript)
-                            val start = transcript.lastIndexOf(startMarker)
+                            val end = receipt.completion(transcript)
+                            val start = transcript.lastIndexOf(receipt.begin)
                             if (start >= 0) {
-                                val from = start + startMarker.length
+                                val from = start + receipt.begin.length
                                 val to = end?.range?.first ?: transcript.length
                                 if (to >= from) output = transcript.substring(from, to).trim().takeLast(3000)
                             }
