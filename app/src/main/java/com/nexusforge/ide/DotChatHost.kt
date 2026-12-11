@@ -895,7 +895,25 @@ object DotChatHost {
             if (intent != null) {
                 val token = tokenField.text.toString().trim()
                 val current = selected
-                if (intent.operation == ProjectOperation.HISTORY) {
+                if (intent.operation == ProjectOperation.LOCAL_STATUS) {
+                    if (current == null) message("Noch kein GitHub-Projekt gewählt. Öffne zuerst ein Repository im GitHub-Tab, um seinen lokalen Git-Status zu prüfen.")
+                    else {
+                        externalWorkflowStatus = null
+                        loop.start(GitHubWorkspace.statusCommand(current.fullName), ::onAgentLog)
+                    }
+                } else if (intent.operation == ProjectOperation.AUDIT || intent.operation == ProjectOperation.REPAIR) {
+                    if (current == null) {
+                        message("Noch kein GitHub-Projekt gewählt. Öffne das betroffene Repository und sende den Auftrag erneut.")
+                    } else {
+                        chatRequest("Projekt-Diagnose starten", { GitHubWorkspace.diagnose(current, token) }) { diagnosis ->
+                            report.text = diagnosis
+                            if (intent.operation == ProjectOperation.REPAIR) {
+                                patchTask.setText(intent.task.orEmpty())
+                                message(diagnosis + "\n\nReparaturauftrag im GitHub Workspace vorbereitet. Keine Dateien geändert. Für einen Patch: Quelltext-Stichprobe prüfen.")
+                            } else message(diagnosis)
+                        }
+                    }
+                } else if (intent.operation == ProjectOperation.HISTORY) {
                     if (intent.name == null && current == null) {
                         message("Noch kein GitHub-Projekt gewählt. Öffne ein Repository im GitHub-Tab oder schreibe: Zeige Git Verlauf von owner/repository.")
                     } else {

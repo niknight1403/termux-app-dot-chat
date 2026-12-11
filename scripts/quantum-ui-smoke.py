@@ -277,6 +277,14 @@ type_command("Zeige Git Verlauf")
 find(lambda a: "GitHub-Verlauf: niknight1403/Agentforge2" in a.get("text", "") and
      re.search(r"\n[0-9a-f]{10} \S", a.get("text", "")), timeout=90)
 print("GitHub commit history verified without a local checkout", flush=True)
+type_command("Suche nach Fehlern und behebe sie autonom")
+find(lambda a: "Projekt-Diagnose: niknight1403/Agentforge2" in a.get("text", "") and
+     "Projektstruktur" in a.get("text", "") and "Keine Dateien geändert" in a.get("text", ""), timeout=100)
+type_command("Pruefe Git Status")
+if find(workflow)["text"].startswith("▸"):
+    tap(workflow)
+find(contains("Projekt ist noch nicht lokal geklont"), timeout=90)
+print("Natural-language repair request verified against the selected GitHub project", flush=True)
 
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))

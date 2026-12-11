@@ -119,6 +119,26 @@ object GitHubWorkspace {
         return report.joinToString("\n")
     }
 
+    /** Read actual CI results without running code from the repository. */
+    fun diagnose(p: GitHubProject, token: String): String {
+        val name = normalize(p.fullName) ?: error("Ungültiges Repository")
+        val structure = analyze(p, token)
+        val ci = try {
+            val response = JSONObject(get("/repos/$name/actions/runs?branch=${encode(p.defaultBranch)}&per_page=5", token))
+            val runs = response.getJSONArray("workflow_runs")
+            if (runs.length() == 0) "Keine GitHub-Actions-Läufe auf diesem Branch gefunden."
+            else (0 until minOf(runs.length(), 5)).joinToString("\n") { i ->
+                val run = runs.getJSONObject(i)
+                val runName = SecretRedactor.redact(run.optString("name")).lineSequence().firstOrNull().orEmpty().take(80)
+                val state = run.optString("conclusion").takeIf { it.isNotBlank() && it != "null" } ?: run.optString("status")
+                "• $runName: $state · Lauf ${run.getLong("id")}"
+            }
+        } catch (_: Exception) {
+            "CI-Status nicht bestätigt. Netzwerk und bei privaten Repos ggf. „Actions: Read“ prüfen."
+        }
+        return "Projekt-Diagnose: $name\n\nGitHub-Actions (letzte Läufe)\n$ci\n\n$structure"
+    }
+
     fun suggestions(paths: List<String>, truncated: Boolean = false): List<String> {
         val result = mutableListOf<String>()
         val lower = paths.map { it.lowercase(java.util.Locale.ROOT) }
@@ -150,11 +170,16 @@ object GitHubWorkspace {
     }
     fun statusCommand(name: String): String {
         val dest = destination(name)
-        return "shell: git -C \"$dest\" status --short --branch && git -C \"$dest\" log -5 --oneline"
+        return requireLocalClone(dest, "git -C \"$dest\" status --short --branch && git -C \"$dest\" --no-pager log -5 --oneline")
     }
+    private fun requireLocalClone(dest: String, command: String) =
+        "shell: if [ ! -e \"$dest/.git\" ]; then " +
+            "printf '%s\\n' 'Projekt ist noch nicht lokal geklont. Im GitHub-Tab: Projekt lokal klonen.' >&2; false; " +
+            "else $command; fi"
+
     fun fetchCommand(name: String): String {
         val dest = destination(name)
-        return "shell: git -C \"$dest\" fetch --prune && git -C \"$dest\" status --short --branch"
+        return requireLocalClone(dest, "git -C \"$dest\" fetch --prune && git -C \"$dest\" status --short --branch")
     }
     fun updateCommand(name: String): String {
         val dest = destination(name)
