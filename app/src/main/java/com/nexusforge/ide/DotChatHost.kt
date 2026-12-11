@@ -18,24 +18,17 @@ private val cyan = Color.rgb(0, 221, 255)
 private val violet = Color.rgb(178, 92, 255)
 private val white = Color.rgb(234, 247, 255)
 private val muted = Color.rgb(133, 169, 190)
-private val accent = cyan
-private val surfaceActive = Color.rgb(20, 40, 60)
-private val surfaceInactive = Color.rgb(10, 20, 30)
 
-private class QuantumCore(context: Context, val animate: Boolean = true) : View(context) {
+private class QuantumCore(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val contentObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) { invalidate() }
     }
-    private var animPhase = 0f
     private fun isAnimationsEnabled(): Boolean = try {
         if (android.os.Build.VERSION.SDK_INT >= 26) android.animation.ValueAnimator.areAnimatorsEnabled()
         else android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     } catch (_: Exception) { true }
-    private fun computeColorCycle(): Int {
-        if (!animate) return Color.rgb(0x2a, 0x98, 0xc8)
-        animPhase = (animPhase + 0.016f) % 1f
-        val t = animPhase * 2f * PI.toFloat()
+    private fun computeColorCycle(t: Float): Int {
         val r = cos(t) * 0.5f + 0.5f
         val g = cos(t + 2f * PI / 3f) * 0.5f + 0.5f
         val b = cos(t + 4f * PI / 3f) * 0.5f + 0.5f
@@ -51,15 +44,18 @@ private class QuantumCore(context: Context, val animate: Boolean = true) : View(
         val y = height / 2f
         val r = min(width * .24f, height * .32f)
         if (r <= 0f) return
+        val moving = isAnimationsEnabled()
+        val t = if (moving) (android.os.SystemClock.uptimeMillis() % 12000L) / 12000f * 2f * PI.toFloat() else 0f
+        val glow = computeColorCycle(t)
         paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(x, y, r * 2.2f, intArrayOf(computeColorCycle(), Color.TRANSPARENT), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        paint.shader = RadialGradient(x, y, r * 2.2f, intArrayOf(glow, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(x, y, r * 2.2f, paint)
         paint.shader = RadialGradient(x-r*.35f, y-r*.45f, r*1.6f, intArrayOf(0xff2a98c8.toInt(), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(x, y, r, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f
-        paint.color = computeColorCycle()
+        paint.color = cyan
         canvas.drawCircle(x, y, r, paint)
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
@@ -68,21 +64,22 @@ private class QuantumCore(context: Context, val animate: Boolean = true) : View(
         paint.textSize = r*.49f
         canvas.drawText("DOT", x, y+r*.08f, paint)
         paint.textSize = r*.19f
-        paint.color = computeColorCycle()
+        paint.color = cyan
         canvas.drawText("QUANTUM NEXUS", x, y+r*.4f, paint)
-        if (animate) {
+        run {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
             for (i in -2..2) {
                 val a = i * r / 3f
                 val h = sqrt(max(0f, r*r-a*a))
-                val col = computeColorCycle()
-                paint.color = col
+                paint.color = glow
                 canvas.drawOval(x-h, y+a-r*.12f, x+h, y+a+r*.12f, paint)
             }
             for (i in 0..2) {
                 canvas.save()
                 canvas.rotate(i * 60f - 18f, x, y)
                 paint.strokeWidth = 2.5f
-                paint.color = if (i == 1) computeColorCycle() else computeColorCycle()
+                paint.color = if (i == 1) violet else cyan
                 canvas.drawOval(x-r*1.85f, y-r*.42f, x+r*1.85f, y+r*.42f, paint)
                 paint.style = Paint.Style.FILL
                 canvas.drawCircle(x + cos(t+i*2f)*r*1.85f, y+sin(t+i*2f)*r*.42f, 4f, paint)
@@ -90,16 +87,17 @@ private class QuantumCore(context: Context, val animate: Boolean = true) : View(
                 canvas.restore()
             }
         }
+        if (moving && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33L)
     }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         context.contentResolver.registerContentObserver(
-            android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, motionObserver
+            android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, contentObserver
         )
         invalidate()
     }
     override fun onDetachedFromWindow() {
-        context.contentResolver.unregisterContentObserver(motionObserver)
+        context.contentResolver.unregisterContentObserver(contentObserver)
         super.onDetachedFromWindow()
     }
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
@@ -182,7 +180,6 @@ object DotChatHost {
         sessionDrawer.addView(label("SITZUNGEN", 16f, cyan, true), 0, LinearLayout.LayoutParams(-1, dp(36)))
         activity.findViewById<View>(R.id.new_session_button).background = surface()
         activity.findViewById<View>(R.id.toggle_keyboard_button).background = surface()
-        enforceTouchTargets(root)
         fun select(active: Button) {
             for (button in buttons) {
                 button.isSelected = button == active
@@ -202,14 +199,14 @@ object DotChatHost {
             setPadding(dp(10), dp(5), dp(10), dp(5))
             setBackgroundColor(ink)
         }
-        val title = label("DOT Chat", 16f, white, true)
+        val title = label("Termux DOT Chat", 16f, white, true)
         val home = action("◈") {}
         home.contentDescription = "Quantum Nexus Startseite"
-        header.addView(home, LinearLayout.LayoutParams(dp(44), dp(44)))
+        header.addView(home, LinearLayout.LayoutParams(dp(48), dp(48)))
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         header.addView(action("⚙") { activity.findViewById<View>(R.id.settings_button).performClick() }.apply {
             contentDescription = "Einstellungen"
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(header, 0, LinearLayout.LayoutParams(-1, -2))
 
         val dashboard = column()
@@ -720,6 +717,7 @@ object DotChatHost {
             report.text = ""
             request({ GitHubWorkspace.load(name, token) }) { openAndClone(it) }
         }, 52)
+        add(projectContent, projectStatus)
 
         val offlineRows = column()
         val projectMemory = activity.getSharedPreferences("dot-local-project-notes-v1", Context.MODE_PRIVATE)
@@ -916,11 +914,10 @@ object DotChatHost {
             if (patch == null) { projectStatus.text = "Kein gültiger Patch vorhanden."; return@action }
             android.app.AlertDialog.Builder(activity)
                 .setTitle("Patch prüfen und lokal anwenden?")
-                .setMessage("Nur auf einem sauberen DOT-Arbeitsbranch mit exakt dem analysierten Commit. Kein Commit, Push oder Test automatisch.\n\n" + patch)
+                .setMessage("Nur mit sauberem Klon auf exakt dem analysierten Commit. Vom Basisbranch wird ein lokaler DOT-Arbeitsbranch angelegt. Der Patch wird vorgemerkt und der Diff angezeigt. Kein Commit, Push oder Test automatisch.\n\n" + patch)
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Auftrag vorbereiten") { _, _ -> preparePatch(true) }.show()
         }, 52)
-        add(projectContent, projectStatus)
         add(projectContent, report)
         add(projectContent, label("LOKALER WORKSPACE", 12f, muted, true))
         add(projectContent, label("Private Klone benötigen separat gh auth login in der Shell. Tokens werden nicht an die Shell übergeben. Befehle vor dem Senden prüfen.", 12f, muted))
@@ -961,6 +958,15 @@ object DotChatHost {
         projectAction("DOT-Arbeitsbranch erstellen") { GitHubWorkspace.branchCommand(it) }
         projectAction("Diff & Whitespace prüfen") { GitHubWorkspace.diffCommand(it.fullName) }
         projectAction("Vollständigen Diff anzeigen") { GitHubWorkspace.fullDiffCommand(it.fullName) }
+        add(projectContent, action("Python-Projekttests vorbereiten") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else android.app.AlertDialog.Builder(activity)
+                .setTitle("Lokalen Testcode ausführen?")
+                .setMessage(p.fullName + ": unittest aus tests/ auf dem DOT-Arbeitsbranch. Testcode hat die Rechte der Termux-Sitzung; nur bei vertrauenswürdigem Code fortfahren. Es werden keine Abhängigkeiten installiert.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Auftrag vorbereiten") { _, _ -> prepare(GitHubWorkspace.pythonTestsCommand(p.fullName)) }.show()
+        }, 52)
         projectAction("Vorgemerkte Änderungen committen") { GitHubWorkspace.commitCommand(it.fullName) }
         projectAction("Arbeitsbranch pushen & Entwurfs-PR") { GitHubWorkspace.draftPullRequestCommand(it) }
         add(projectContent, label("DEINE REPOSITORIES", 12f, muted, true))
@@ -1048,6 +1054,86 @@ object DotChatHost {
             }
         }
 
+        fun explainWorkflow(p: GitHubProject?): String {
+            val state = loop.state.value
+            val result = workflowEntries.toList().asReversed().firstOrNull {
+                it.startsWith("[ERR]") || it.startsWith("[DONE]") || it.startsWith("[STOP]") ||
+                    it.startsWith("[OK]") || it.startsWith("[STEP")
+            }?.take(240)
+            return listOfNotNull(
+                "Agent im Überblick",
+                p?.let { "Projekt: " + it.fullName } ?: "Noch kein Projekt ausgewählt.",
+                externalWorkflowStatus?.let { "Zuletzt: $it" },
+                if (state.phase == LoopPhase.RUNNING) "Lokaler Schritt ${state.step}/${state.maxSteps}: ${state.lastSummary}" else null,
+                result,
+                if (result == null && state.phase != LoopPhase.RUNNING && externalWorkflowStatus == null)
+                    "Noch kein Arbeitsschritt protokolliert." else null,
+                "Prüfnachweise stehen im Live-Workflow. Eine Empfehlung allein ändert keine Dateien."
+            ).joinToString("\n")
+        }
+
+        fun confirmLocalDevelopment(p: GitHubProject) {
+            fun execute(normalize: Boolean) {
+                if (selected != p || busy || loop.state.value.phase == LoopPhase.RUNNING) {
+                    message("Projekt oder Auftrag hat sich geändert. Lokalen Schritt erneut starten.")
+                    return
+                }
+                val steps = DotLocalDevelopment.steps(p, normalize)
+                show(chatPage, chat)
+                beginWorkflow()
+                message("Lokaler Entwicklungsdurchlauf: ${p.fullName}\n" +
+                    steps.mapIndexed { i, step -> "${i + 1}. ${step.title}" }.joinToString("\n") +
+                    "\nKein Projektcode wird ausgeführt. Kein Push oder Merge.")
+                loop.startSteps(steps) { line ->
+                    onAgentLog(line)
+                    if (line.startsWith("[DONE]") || line.startsWith("[ERR]")) {
+                        val evidence = workflowEntries.toList().filter { it.startsWith("[OUT]") }.takeLast(3)
+                            .joinToString("\n") { it.removePrefix("[OUT] ").take(550) }
+                        if (evidence.isNotBlank()) message("Lokales Ergebnis · ${p.fullName}\n$evidence")
+                    }
+                }
+            }
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("Lokaler Entwicklungsschritt")
+                .setMessage(p.fullName + "\n\nBranch, Commit und Änderungen prüfen. Optional: Nur einen fehlenden Abschlusszeilenumbruch in README.md ergänzen. Änderungen ausschließlich auf einem lokalen DOT-Arbeitsbranch. Keine Buildskripte, kein Push oder Merge.")
+                .setNegativeButton("Abbrechen", null)
+                .setNeutralButton("Nur prüfen") { _, _ -> execute(false) }
+                .setPositiveButton("README ggf. korrigieren") { _, _ -> execute(true) }
+                .show()
+        }
+
+        fun showProjectCockpit(p: GitHubProject, token: String, integrationsOnly: Boolean, auto: Boolean) {
+            chatRequest(if (integrationsOnly) "Integrationsmöglichkeiten prüfen" else "Projektstand und nächste Schritte erfassen",
+                { GitHubWorkspace.projectCockpit(p, token, integrationsOnly) + "\n\n" + DotLocalDevelopment.localSummary(p) }) { snapshot ->
+                if (selected != p) displayProject(p)
+                report.text = snapshot
+                message(snapshot)
+                if (auto) confirmLocalDevelopment(p)
+            }
+        }
+
+        add(projectContent, action("Aktueller Stand & nächste Schritte") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else {
+                show(chatPage, chat)
+                showProjectCockpit(p, githubToken(), false, false)
+            }
+        }, 52)
+        add(projectContent, action("Integrationsvorschläge") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else {
+                show(chatPage, chat)
+                showProjectCockpit(p, githubToken(), true, false)
+            }
+        }, 52)
+        add(projectContent, action("Lokalen Entwicklungsschritt starten") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else confirmLocalDevelopment(p)
+        }, 52)
+
         fun resolveProject(name: String?, current: GitHubProject?, token: String): GitHubProject {
             if (name == null) return current ?: error("Repository angeben, z. B. Lade Repository owner/name.")
             val full = GitHubWorkspace.normalize(name)
@@ -1062,6 +1148,7 @@ object DotChatHost {
 
         extraIntent = route@ { command ->
             if (DotToolMaintenance.isManualRequest(command)) {
+                message("Werkzeug-Wartung: wartet auf Freigabe. Dabei wird kein Repository geöffnet oder geklont.")
                 confirmToolMaintenance()
                 return@route true
             }
@@ -1069,7 +1156,27 @@ object DotChatHost {
             if (intent != null) {
                 val token = githubToken()
                 val current = selected
-                if (intent.operation == ProjectOperation.LOCAL_STATUS) {
+                if (intent.operation == ProjectOperation.EXPLAIN) {
+                    message(explainWorkflow(current))
+                } else if (intent.operation in setOf(ProjectOperation.ADVISE, ProjectOperation.INTEGRATIONS, ProjectOperation.AUTOPLAN)) {
+                    val integrations = intent.operation == ProjectOperation.INTEGRATIONS
+                    val auto = intent.operation == ProjectOperation.AUTOPLAN
+                    if (intent.name == null && current == null) {
+                        message("Noch kein Projekt ausgewählt. Schreib zum Beispiel: Lade Repository owner/name. Danach: Was würdest du mir empfehlen?")
+                    } else if (intent.name == null) {
+                        showProjectCockpit(checkNotNull(current), token, integrations, auto)
+                    } else {
+                        chatRequest("Projektstand und nächste Schritte erfassen", {
+                            val p = resolveProject(intent.name, current, token)
+                            p to (GitHubWorkspace.projectCockpit(p, token, integrations) + "\n\n" + DotLocalDevelopment.localSummary(p))
+                        }) { (p, snapshot) ->
+                            if (selected != p) displayProject(p)
+                            report.text = snapshot
+                            message(snapshot)
+                            if (auto) confirmLocalDevelopment(p)
+                        }
+                    }
+                } else if (intent.operation == ProjectOperation.LOCAL_STATUS) {
                     if (current == null) message("Noch kein GitHub-Projekt gewählt. Öffne zuerst ein Repository im GitHub-Tab, um seinen lokalen Git-Status zu prüfen.")
                     else {
                         externalWorkflowStatus = null

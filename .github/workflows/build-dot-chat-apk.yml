@@ -18,6 +18,11 @@ on:
         options:
           - debug
           - release
+      ollama_live:
+        description: "Im Debug-Emulator echte Ollama-Antwort im Flugmodus prüfen"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -72,7 +77,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: DOT Befehlsübersetzung testen
-        run: ./gradlew :app:testDebugUnitTest --tests com.nexusforge.ide.DotCommandPlannerTest --tests com.nexusforge.ide.GitHubWorkspaceTest --stacktrace --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --tests com.nexusforge.ide.DotCommandPlannerTest --tests com.nexusforge.ide.GitHubWorkspaceTest --tests com.nexusforge.ide.ProjectCockpitTest --tests com.nexusforge.ide.DotLocalDevelopmentTest --stacktrace --no-daemon
 
       - name: Debug-APK bauen
         if: ${{ inputs.build_type != 'release' }}
@@ -142,6 +147,8 @@ jobs:
 
       - name: Android 16 APK Installations- und Starttest
         if: ${{ inputs.build_type != 'release' }}
+        env:
+          DOT_REAL_OLLAMA: ${{ (inputs.ollama_live || (github.event.pull_request.number == 21 && github.event.pull_request.head.repo.full_name == github.repository)) && '1' || '0' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
