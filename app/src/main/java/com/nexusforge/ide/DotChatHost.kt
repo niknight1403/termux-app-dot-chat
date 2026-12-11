@@ -732,6 +732,10 @@ object DotChatHost {
             request(GitHubWorkspace::localProjects) { names ->
                 showOfflineProjects(names)
                 projectStatus.text = names.size.toString() + " lokale Projekte"
+                // Bring newly loaded projects into view, including after process restart.
+                projectScroll.post {
+                    if (projectScroll.isShown) projectScroll.smoothScrollTo(0, offlineRows.top)
+                }
             }
         }, 52)
         add(projectContent, offlineRows)
