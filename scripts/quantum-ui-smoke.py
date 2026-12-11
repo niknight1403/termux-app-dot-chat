@@ -316,9 +316,14 @@ find(contains("Integrationsvorschläge: octocat/Hello-World"), timeout=120)
 type_command("Entwickle das Projekt autonom weiter")
 find(contains("Lokaler Entwicklungsschritt"), timeout=120)
 tap(text_casefold("Nur prüfen"))
-find(contains("Lokaler Entwicklungsdurchlauf: octocat/Hello-World"), timeout=90)
-find(lambda a: "Lokales Ergebnis" in a.get("text", "") and
-     "Diff-Prüfung bestanden" in a.get("text", ""), timeout=90)
+# After completion the chat scrolls to the evidence bubble; the start
+# message may be outside the viewport. Assert the live proof and report.
+find(lambda a: workflow(a) and "2/2 bestätigt" in a.get("text", ""), timeout=90)
+if find(workflow)["text"].startswith("▸"):
+    tap(workflow)
+find(lambda a: "Lokales Ergebnis · octocat/Hello-World" in a.get("text", "") and
+     "Diff-Prüfung bestanden" in a.get("text", "") and
+     "Keine Projekt- oder Buildtests ausgeführt" in a.get("text", ""), timeout=90)
 print("Project cockpit confirmed: natural advice, explanation, integrations and local Git checks", flush=True)
 
 tap(github_tab_for_workspace)
