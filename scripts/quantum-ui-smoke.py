@@ -156,6 +156,8 @@ capture_screenshot("after-chat-narrow")
 adb("shell", "wm", "size", "1080x2400")
 adb("shell", "wm", "density", "420")
 time.sleep(2)
+# Density changes recreate TermuxActivity so all pixel sizes are recalculated.
+ensure_chat()
 find(text("Auftrag eingeben …"))
 find(text("Senden"))
 capture_screenshot("after-chat-typical")
