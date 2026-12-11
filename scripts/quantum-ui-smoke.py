@@ -85,7 +85,7 @@ file_section = lambda a: a.get("content-desc", "").startswith("Dateien & Suche, 
 find(lambda a: file_section(a) and a.get("content-desc", "").endswith("zugeklappt"))
 assert not any(n.get("text", "").startswith("Dateien anzeigen") for n in snapshot().iter("node"))
 tap(file_section)
-find(lambda a: a.get("text", "").startswith("Dateien anzeigen"))
+find(lambda a: a.get("text", "").startswith("Dateisuche und JSON"))
 tap(file_section)
 find(lambda a: file_section(a) and a.get("content-desc", "").endswith("zugeklappt"))
 tap(text("Werkzeuge suchen"))
