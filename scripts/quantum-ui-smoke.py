@@ -76,6 +76,13 @@ def type_command(command, *, ime_variant=None):
     find(lambda node: node.get("text") in expected)
     tap(text("Senden"))
 
+def ensure_chat():
+    try:
+        find(text("Auftrag eingeben …"), timeout=5)
+    except AssertionError:
+        tap(rid("orbit_chat"))
+        find(text("Auftrag eingeben …"))
+
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
 find(text("QUANTUM NEXUS"))
@@ -94,12 +101,14 @@ find(text("Senden"))
 capture_screenshot("after-chat-typical")
 adb("shell", "settings", "put", "system", "font_scale", "1.4")
 time.sleep(2)
+ensure_chat()
 find(text("Auftrag eingeben …"))
 find(text("Senden"))
 capture_screenshot("after-chat-large-text")
 adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
 adb("shell", "settings", "put", "system", "user_rotation", "1")
 time.sleep(3)
+ensure_chat()
 find(text("Auftrag eingeben …"))
 find(text("Senden"))
 capture_screenshot("after-chat-landscape-large-text")
@@ -109,6 +118,7 @@ adb("shell", "settings", "put", "system", "font_scale", "1.0")
 adb("shell", "wm", "size", "reset")
 adb("shell", "wm", "density", "reset")
 time.sleep(2)
+ensure_chat()
 tap(lambda a: a.get("text", "").endswith("Tools"))
 find(text("Werkzeuge"))
 quick_section = lambda a: a.get("content-desc", "").startswith("Schnellzugriff, ")
