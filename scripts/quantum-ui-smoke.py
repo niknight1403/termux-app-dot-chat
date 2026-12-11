@@ -3,6 +3,7 @@
 import re
 import os
 import pathlib
+import shlex
 import struct
 import subprocess
 import time
@@ -400,6 +401,57 @@ find(lambda a: "Kein lokaler Ollama-Dienst" in a.get("text", "") and
      "Exit-Code 7" in a.get("text", ""), timeout=90)
 print("Ollama no-listener diagnosis verified in the Android chat", flush=True)
 
+ollama_live = os.environ.get("DOT_REAL_OLLAMA") == "1"
+ollama_model = "qwen2.5:0.5b"
+ollama_dir = "/data/data/com.termux/files/home/.dot-ollama-acceptance"
+
+def as_test_app(command, timeout=30):
+    # The runner has just installed its own debuggable APK; run-as drops to
+    # precisely this app UID on the isolated emulator, without root.
+    files = "/data/data/com.termux/files"
+    env = {
+        "HOME": files + "/home",
+        "PREFIX": files + "/usr",
+        "TMPDIR": files + "/usr/tmp",
+        "PATH": files + "/usr/bin:/system/bin",
+        "OLLAMA_HOST": "127.0.0.1:11434",
+        "OLLAMA_NO_CLOUD": "1",
+        "OLLAMA_CONTEXT_LENGTH": "2048",
+        "OLLAMA_MODELS": ollama_dir + "/models",
+    }
+    inner = "; ".join("export " + key + "=" + shlex.quote(value) for key, value in env.items())
+    remote = shlex.join(["run-as", "com.termux", files + "/usr/bin/bash", "--noprofile", "--norc",
+                         "-c", inner + "; " + command])
+    subprocess.run(["adb", "shell", remote], text=True, timeout=timeout, check=True)
+
+def start_test_ollama():
+    location = shlex.quote(ollama_dir)
+    as_test_app(f"mkdir -p {location}; nohup ollama serve > {location}/server.log 2>&1 < /dev/null & "
+                f"printf '%s\\n' $! > {location}/pid")
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        try:
+            as_test_app("curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:11434/api/tags >/dev/null",
+                        timeout=5)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            time.sleep(2)
+    as_test_app(f"tail -30 {location}/server.log")
+    raise AssertionError("Termux Ollama listener failed to start")
+
+if ollama_live:
+    print("Installing published Termux Ollama in the disposable debug emulator", flush=True)
+    as_test_app("apt-get -o Acquire::Retries=2 install -y ollama jq", timeout=250)
+    start_test_ollama()
+    as_test_app("ollama pull " + shlex.quote(ollama_model), timeout=600)
+    as_test_app("ollama list | grep -F " + shlex.quote(ollama_model), timeout=15)
+    location = shlex.quote(ollama_dir)
+    as_test_app(f'pid=$(cat {location}/pid); '
+                'case "$pid" in ""|*[!0-9]*) exit 1;; esac; kill -TERM "$pid"; '
+                'for i in 1 2 3 4 5 6 7 8 9 10; do '
+                'curl -q --noproxy "*" -s --max-time 1 http://127.0.0.1:11434/api/tags >/dev/null '
+                '|| { test "$?" -eq 7 && exit 0; }; sleep 1; done; exit 1', timeout=25)
+
 # Prove the existing note survives a process restart with radios disabled.
 # Keep this after every live request, and restore the emulator even on failure.
 def global_setting(name):
@@ -427,6 +479,20 @@ try:
     tap(text_casefold("Schließen"))
     assert global_setting("airplane_mode_on") == "1" and global_setting("wifi_on") in {"0", "3"}
     print("Project note reopened after process restart in airplane mode with Wi-Fi off", flush=True)
+    if ollama_live:
+        # The old daemon was stopped before the app restart. Open a new
+        # process offline with the previously downloaded model directory.
+        start_test_ollama()
+        ensure_chat()
+        type_command("Teste Ollama offline")
+        if find(workflow)["text"].startswith("▸"):
+            tap(workflow)
+        log = find(lambda a: "Lokale Modellantwort vollst" in a.get("text", "")
+                   and "Ende des Antwortstreams." in a.get("text", "")
+                   and re.search(r"Ollama:\s+[^\s]", a.get("text", "")), timeout=150)
+        assert "[ERR]" not in log["text"], log["text"]
+        assert global_setting("airplane_mode_on") == "1" and global_setting("wifi_on") in {"0", "3"}
+        print("Real Termux Ollama Qwen stream verified after restart in Android airplane mode", flush=True)
 finally:
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable" if airplane_before == "1" else "disable")
     adb("shell", "svc", "wifi", "enable" if wifi_before in {"1", "2"} else "disable")

@@ -20,9 +20,10 @@ internal object DotOllamaTools {
           printf '%s\n' 'Keine unterstützte native Termux-Umgebung erkannt.' >&2; exit 22;
         fi;
         arch=$(dpkg --print-architecture) || exit 23;
-        if [ "${'$'}arch" != aarch64 ]; then
-          printf 'Dieses Modellprofil setzt Termux aarch64 voraus (erkannt: %s).\n' "${'$'}arch" >&2; exit 24;
-        fi;
+        case "${'$'}arch" in
+          aarch64|x86_64) :;;
+          *) printf 'Dieses Ollama-Paketprofil unterstützt aarch64 und x86_64 (erkannt: %s).\n' "${'$'}arch" >&2; exit 24;;
+        esac;
         audit=$(dpkg --audit 2>&1) || { printf '%s\n' 'dpkg konnte nicht geprüft werden.' >&2; exit 25; };
         if [ -n "${'$'}audit" ]; then
           printf '%s\n' 'dpkg ist nicht sauber. In normaler Termux-Shell: dpkg --configure -a; danach erneut prüfen.' >&2; exit 26;

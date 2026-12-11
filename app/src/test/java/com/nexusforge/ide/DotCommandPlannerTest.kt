@@ -10,6 +10,7 @@ class DotCommandPlannerTest {
         assertEquals(DotToolCategory.SERVICES, DotToolCategory.forTool("ollama_test"))
         assertTrue(preflight.contains("dpkg --audit"))
         assertTrue(preflight.contains("dpkg --print-architecture"))
+        assertTrue(preflight.contains("aarch64|x86_64"))
         assertTrue(preflight.contains("apt-cache show ollama"))
         assertTrue(probe.contains("http://127.0.0.1:11434/api/tags"))
         assertTrue(probe.contains("http://127.0.0.1:11434/api/generate"))
