@@ -117,7 +117,9 @@ adb("shell", "settings", "put", "system", "accelerometer_rotation", "1")
 adb("shell", "settings", "put", "system", "font_scale", "1.0")
 adb("shell", "wm", "size", "reset")
 adb("shell", "wm", "density", "reset")
-time.sleep(2)
+adb("shell", "am", "force-stop", "com.termux")
+adb("shell", "am", "start", "-W", "-n", "com.termux/.app.TermuxActivity")
+time.sleep(8)
 ensure_chat()
 tap(lambda a: a.get("text", "").endswith("Tools"))
 find(text("Werkzeuge"))
@@ -182,6 +184,7 @@ adb("shell", "input", "text", "%sund%sdanach%spwd")
 find(text("Zeige Dateien und danach pwd"))
 find(text("Senden"))
 print("Composer and Send visible while editing a multi-step command", flush=True)
+capture_screenshot("after-chat-keyboard-open")
 tap(text("Senden"))
 find(contains("2/2 bestätigt"), timeout=90)
 find(lambda a: workflow(a) and a.get("text", "").startswith("▸ Live-Workflow"))
@@ -202,9 +205,9 @@ assert "Exit-Code 1" in failed["text"]
 # Public read-only live GitHub API operation from the same chat.
 # The Android keyboard may correct this specific spelling before Send.
 # Both inputs must still open the same real public repository below.
-request = "lade jetzt mein Github Repositery Projekt octocat/Hello-World zum weiterentwickeln"
+request = "lade jetzt mein Github Repositery Projekt niknight1403/Agentforge2 zum weiterentwickeln"
 type_command(request, ime_variant=request.replace("Repositery", "Repository", 1))
-find(contains("Repository geladen: octocat/Hello-World"), timeout=90)
+find(contains("Repository geladen: niknight1403/Agentforge2"), timeout=90)
 
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))
