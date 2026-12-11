@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GitHubWorkspaceTest {
+    @Test fun cliAuthenticationUsesOnlyFixedHostReadOperations() {
+        val path = "/repos/owner/repo/actions/runs?branch=main&per_page=5"
+        val args = GitHubCliRead.arguments("/termux/bin/gh", path)
+        assertEquals(listOf("/termux/bin/gh", "api", "--hostname", "github.com", "--method", "GET"), args.take(6))
+        assertEquals(listOf("--", path.removePrefix("/")), args.takeLast(2))
+        assertTrue(DotCommandPlanner.isInteractive(GitHubCliRead.LOGIN))
+        assertFalse(GitHubTokenStore.valid(GitHubCliRead.MODE))
+        for (invalid in listOf("https://other.example/repos/x/y", "--method=POST", "/user/token",
+            "/repos/owner/../other", "/repos/a/b#fragment", "/repos/a/b\n--method=DELETE")) {
+            assertTrue(runCatching { GitHubCliRead.arguments("gh", invalid) }.isFailure)
+        }
+    }
+
+
     @Test fun freeRouteHunterContractRestrictsAliasesAndAddsHeader() {
         val gateway = "https://gateway.example/v1"
         assertEquals("free", CodeReviewClient.validateHunter(gateway, " FREE ", "test-fixture"))

@@ -322,3 +322,14 @@ einer vorhandenen README auf einem lokalen Arbeitsbranch ergänzen. Unsaubere
 Arbeitsbäume oder Git-Filter stoppen den schreibenden Ablauf. Keine fremden
 Buildskripte, Modellaufrufe, Commits, Pushes, Merges oder Installationen werden
 dadurch ausgelöst. Die Git-Prüfung ist kein Ersatz für die Tests des Projekts.
+
+### GitHub ohne Token-Eingabe verbinden
+
+Unter **GitHub → Development Center** bei Bedarf die offizielle GitHub CLI
+installieren und **Mit GitHub im Browser anmelden** wählen. GitHub verlangt
+eine einmalige Freigabe. Danach **GitHub-Anmeldung prüfen und verwenden**
+antippen. DOT Chat prüft das Konto per GET und nutzt ausschließlich lesende
+Anfragen über die bereits angemeldete GitHub CLI. Der Token wird dabei weder
+ausgelesen noch in DOT Chat kopiert. Private Repos müssen dem Konto separat
+zugänglich sein. Die Verknüpfung kann getrennt werden, ohne GitHub CLI global
+abzumelden. Der manuelle GitHub-Token im geschützten Feld bleibt als Alternative.

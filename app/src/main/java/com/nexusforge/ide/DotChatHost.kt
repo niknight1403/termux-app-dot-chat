@@ -604,9 +604,18 @@ object DotChatHost {
         val tokenStore = GitHubTokenStore(activity.applicationContext)
         var savedToken: String? = null
         var tokenStoreReady = false
-        fun githubToken() = tokenField.text.toString().trim().ifBlank { savedToken.orEmpty() }
+        val authPrefs = activity.getSharedPreferences("dot-github-auth-mode", Context.MODE_PRIVATE)
+        var useGitHubCli = authPrefs.getBoolean("use-cli", false)
+        fun selectGitHubCli(value: Boolean) {
+            useGitHubCli = value
+            authPrefs.edit().putBoolean("use-cli", value).apply()
+        }
+        fun githubToken() = tokenField.text.toString().trim().ifBlank {
+            if (useGitHubCli) GitHubCliRead.MODE else savedToken.orEmpty()
+        }
         fun refreshTokenState() {
-            tokenState.text = if (savedToken != null) "GitHub-Token auf diesem Gerät gespeichert." else "Kein GitHub-Token gespeichert."
+            tokenState.text = if (useGitHubCli) "GitHub-CLI-Anmeldung wird verwendet. Kein Token in DOT Chat kopiert."
+                else if (savedToken != null) "GitHub-Token auf diesem Gerät gespeichert." else "Kein GitHub-Token gespeichert."
             tokenField.hint = if (savedToken != null) "Neuen GitHub-Token eingeben" else "GitHub-Token"
         }
         fun runTokenStorage(task: () -> String?, done: (String?) -> Unit) {
@@ -636,6 +645,7 @@ object DotChatHost {
             }
             runTokenStorage({ tokenStore.save(candidate); candidate }) {
                 savedToken = it
+                selectGitHubCli(false)
                 // Only clear the same value; don't erase a newer edit during I/O.
                 if (tokenField.text.toString().trim() == candidate) tokenField.text.clear()
                 selected = null
@@ -652,6 +662,7 @@ object DotChatHost {
             if (busy || !tokenStoreReady) return@action
             runTokenStorage({ tokenStore.clear(); null }) {
                 savedToken = null
+                selectGitHubCli(false)
                 tokenField.text.clear()
                 sourceReview = null
                 proposedPatch = null
@@ -948,12 +959,40 @@ object DotChatHost {
         add(projectContent, action("GitHub CLI installieren") {
             prepare("Installiere GitHub CLI")
         }, 52)
-        add(projectContent, action("GitHub CLI anmelden (Shell)") {
+        add(projectContent, action("Mit GitHub im Browser anmelden") {
+            if (busy || loop.state.value.phase == LoopPhase.RUNNING) return@action
             android.app.AlertDialog.Builder(activity)
-                .setTitle("GitHub CLI")
-                .setMessage("In der Shell gh auth login ausführen. Für HTTPS-Push anschließend gh auth setup-git verwenden. Zugangsdaten nicht in den DOT Chat eingeben.")
-                .setPositiveButton("Shell öffnen") { _, _ -> showShell() }
+                .setTitle("GitHub verbinden")
+                .setMessage("Die offizielle GitHub CLI öffnet die einmalige Freigabe auf github.com. Nutze eine normale Termux-Sitzung. Nach erfolgreicher Anmeldung hier „GitHub-Anmeldung prüfen und verwenden“ wählen. Zugangsdaten bleiben in der GitHub CLI.")
+                .setPositiveButton("Anmeldung starten") { _, _ ->
+                    showShell()
+                    loop.start("shell: " + GitHubCliRead.LOGIN, ::onAgentLog)
+                }
                 .setNegativeButton("Abbrechen", null).show()
+        }, 52)
+        add(projectContent, action("GitHub-Anmeldung prüfen und verwenden") {
+            if (busy || loop.state.value.phase == LoopPhase.RUNNING) return@action
+            request({
+                val login = org.json.JSONObject(GitHubCliRead.get("/user")).optString("login")
+                check(login.matches(Regex("[A-Za-z0-9][A-Za-z0-9-]{0,38}"))) { "GitHub-Konto nicht bestätigt." }
+                login
+            }) { login ->
+                selectGitHubCli(true)
+                tokenField.text.clear()
+                selected = null; sourceReview = null; proposedPatch = null
+                repoField.text.clear(); report.text = ""; resultList.removeAllViews()
+                refreshTokenState()
+                projectStatus.text = "GitHub-Konto bestätigt: $login. Private Repos brauchen die passende Freigabe."
+                message("GitHub verbunden: $login. Kein Token wurde in DOT Chat kopiert.")
+            }
+        }, 52)
+        add(projectContent, action("GitHub-CLI-Verknüpfung trennen") {
+            if (busy || loop.state.value.phase == LoopPhase.RUNNING) return@action
+            selectGitHubCli(false)
+            selected = null; sourceReview = null; proposedPatch = null
+            repoField.text.clear(); report.text = ""; resultList.removeAllViews()
+            refreshTokenState()
+            projectStatus.text = "DOT-Chat-Verknüpfung getrennt. GitHub CLI in Termux bleibt separat angemeldet."
         }, 52)
         projectAction("DOT-Arbeitsbranch erstellen") { GitHubWorkspace.branchCommand(it) }
         projectAction("Diff & Whitespace prüfen") { GitHubWorkspace.diffCommand(it.fullName) }

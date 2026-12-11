@@ -21,6 +21,7 @@ object GitHubWorkspace {
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     private fun get(path: String, token: String): String {
+        if (token == GitHubCliRead.MODE) return GitHubCliRead.get(path)
         val connection = URL("https://api.github.com" + path).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 15000
