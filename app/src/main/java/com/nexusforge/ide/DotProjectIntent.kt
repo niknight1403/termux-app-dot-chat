@@ -2,7 +2,7 @@ package com.nexusforge.ide
 
 import java.util.Locale
 
-enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE, DRAFT, HISTORY }
+enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE, DRAFT, HISTORY, AUDIT, REPAIR, LOCAL_STATUS }
 
 data class DotProjectIntent(val operation: ProjectOperation, val name: String? = null, val task: String? = null) {
     companion object {
@@ -12,6 +12,18 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
         private val listRequest = Regex(
             "${FILLER}(?:zeige|lade|liste) +$FILLER(?:mir +)?$FILLER(?:alle +|meine +)?" +
                 "(?:github[ -]+)?(?:projekte|repositories)",
+            RegexOption.IGNORE_CASE
+        )
+        private val localStatusRequest = Regex(
+            "${FILLER}(?:prüfe|pruefe|zeige) +${FILLER}(?:mir +)?(?:(?:den|meinen) +)?(?:lokalen +)?git[ -]+status",
+            RegexOption.IGNORE_CASE
+        )
+        private val auditRequest = Regex(
+            "${FILLER}(?:(?:suche|such|prüfe|pruefe) +(?:bitte +)?(?:nach +|auf +)?(?:fehlern?|bugs?|problemen?)|(?:prüfe|pruefe|untersuche|analysiere) +(?:das |mein |dieses )?projekt +(?:auf|nach) +(?:fehlern?|bugs?|problemen?))",
+            RegexOption.IGNORE_CASE
+        )
+        private val repairRequest = Regex(
+            "(?:beheb(?:e)?|reparier(?:e)?|lö(?:s|ß)e|loese|fixe) +(?!keine\\b)(?:(?:bitte|autonom|automatisch|selbstständig|selbststaendig) +){0,3}(?:(?:alle|die|den|dieses|diesen) +)?(?:fehler|bugs|probleme?|sie|es|das|sie alle)(?: +(?:autonom|automatisch|selbstständig|selbststaendig|bitte)){0,3}",
             RegexOption.IGNORE_CASE
         )
         private val historyRequest = Regex(
@@ -51,7 +63,13 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
                 val name = candidate.takeIf(shortName::matches) ?: GitHubWorkspace.normalize(candidate) ?: return null
                 return DotProjectIntent(ProjectOperation.HISTORY, name)
             }
+            if (localStatusRequest.matches(text)) return DotProjectIntent(ProjectOperation.LOCAL_STATUS)
+            if (auditRequest.matches(text)) return DotProjectIntent(ProjectOperation.AUDIT)
+            if (repairRequest.matches(text)) return DotProjectIntent(ProjectOperation.REPAIR, task = input.trim())
             val parts = text.split(followUp, limit = 2)
+            if (parts.size == 2 && auditRequest.matches(parts[0]) && repairRequest.matches(parts[1])) {
+                return DotProjectIntent(ProjectOperation.REPAIR, task = input.trim())
+            }
             if (parts.size == 2) {
                 val repo = parse(parts[0])
                 val detail = parts[1].trim()
