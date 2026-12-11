@@ -179,4 +179,36 @@ class GitHubWorkspaceTest {
         assertNull(DotProjectIntent.parse("implementiere eine kompakte Navigation"))
     }
 
+
+    @Test fun followsGermanProjectConversationWithoutShellOrUnscopedActions() {
+        val supported = listOf(
+            "was würdest du mir empfehlen" to ProjectOperation.ADVISE,
+            "Was ist der aktuelle Stand des Projekts?" to ProjectOperation.ADVISE,
+            "Was sind nächste Schritte?" to ProjectOperation.ADVISE,
+            "Könntest du mir bitte den aktuellen Arbeitsstand zeigen?" to ProjectOperation.EXPLAIN,
+            "Was machst du gerade?" to ProjectOperation.EXPLAIN,
+            "Welche Integrationen empfiehlst du?" to ProjectOperation.INTEGRATIONS,
+            "Was kann ich hier intigrieren?" to ProjectOperation.INTEGRATIONS,
+            "Entwickle das Projekt autonom weiter" to ProjectOperation.AUTOPLAN,
+            "Mach   selbstständig weiter!" to ProjectOperation.AUTOPLAN
+        )
+        for ((request, operation) in supported) {
+            assertEquals(request, DotProjectIntent(operation), DotProjectIntent.parse(request))
+        }
+        assertEquals(DotProjectIntent(ProjectOperation.INTEGRATIONS, "owner/repo"),
+            DotProjectIntent.parse("Lade mein GitHub-Projekt owner/repo und welche Integrationen empfiehlst du?"))
+        assertEquals(DotProjectIntent(ProjectOperation.AUTOPLAN, "owner/repo"),
+            DotProjectIntent.parse("Lade mein GitHub-Projekt owner/repo und entwickle das Projekt autonom weiter"))
+
+        for (request in listOf(
+            "Mach autonom weiter und pushe auf main",
+            "Entwickle das Projekt autonom weiter; git push",
+            "Welche Integrationen empfiehlst du | bash",
+            "Was machst du gerade? Öffne die Zugangsdaten.",
+            "Nicht autonom weiterentwickeln",
+            "Starte autonome Entwicklung und ändere alle Repositories",
+            "Weiter"
+        )) assertNull(request, DotProjectIntent.parse(request))
+    }
+
 }

@@ -1054,6 +1054,86 @@ object DotChatHost {
             }
         }
 
+        fun explainWorkflow(p: GitHubProject?): String {
+            val state = loop.state.value
+            val result = workflowEntries.toList().asReversed().firstOrNull {
+                it.startsWith("[ERR]") || it.startsWith("[DONE]") || it.startsWith("[STOP]") ||
+                    it.startsWith("[OK]") || it.startsWith("[STEP")
+            }?.take(240)
+            return listOfNotNull(
+                "Agent im Überblick",
+                p?.let { "Projekt: " + it.fullName } ?: "Noch kein Projekt ausgewählt.",
+                externalWorkflowStatus?.let { "Zuletzt: $it" },
+                if (state.phase == LoopPhase.RUNNING) "Lokaler Schritt ${state.step}/${state.maxSteps}: ${state.lastSummary}" else null,
+                result,
+                if (result == null && state.phase != LoopPhase.RUNNING && externalWorkflowStatus == null)
+                    "Noch kein Arbeitsschritt protokolliert." else null,
+                "Prüfnachweise stehen im Live-Workflow. Eine Empfehlung allein ändert keine Dateien."
+            ).joinToString("\n")
+        }
+
+        fun confirmLocalDevelopment(p: GitHubProject) {
+            fun execute(normalize: Boolean) {
+                if (selected != p || busy || loop.state.value.phase == LoopPhase.RUNNING) {
+                    message("Projekt oder Auftrag hat sich geändert. Lokalen Schritt erneut starten.")
+                    return
+                }
+                val steps = DotLocalDevelopment.steps(p, normalize)
+                show(chatPage, chat)
+                beginWorkflow()
+                message("Lokaler Entwicklungsdurchlauf: ${p.fullName}\n" +
+                    steps.mapIndexed { i, step -> "${i + 1}. ${step.title}" }.joinToString("\n") +
+                    "\nKein Projektcode wird ausgeführt. Kein Push oder Merge.")
+                loop.startSteps(steps) { line ->
+                    onAgentLog(line)
+                    if (line.startsWith("[DONE]") || line.startsWith("[ERR]")) {
+                        val evidence = workflowEntries.toList().filter { it.startsWith("[OUT]") }.takeLast(3)
+                            .joinToString("\n") { it.removePrefix("[OUT] ").take(550) }
+                        if (evidence.isNotBlank()) message("Lokales Ergebnis · ${p.fullName}\n$evidence")
+                    }
+                }
+            }
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("Lokaler Entwicklungsschritt")
+                .setMessage(p.fullName + "\n\nBranch, Commit und Änderungen prüfen. Optional: Nur einen fehlenden Abschlusszeilenumbruch in README.md ergänzen. Änderungen ausschließlich auf einem lokalen DOT-Arbeitsbranch. Keine Buildskripte, kein Push oder Merge.")
+                .setNegativeButton("Abbrechen", null)
+                .setNeutralButton("Nur prüfen") { _, _ -> execute(false) }
+                .setPositiveButton("README ggf. korrigieren") { _, _ -> execute(true) }
+                .show()
+        }
+
+        fun showProjectCockpit(p: GitHubProject, token: String, integrationsOnly: Boolean, auto: Boolean) {
+            chatRequest(if (integrationsOnly) "Integrationsmöglichkeiten prüfen" else "Projektstand und nächste Schritte erfassen",
+                { GitHubWorkspace.projectCockpit(p, token, integrationsOnly) + "\n\n" + DotLocalDevelopment.localSummary(p) }) { snapshot ->
+                if (selected != p) displayProject(p)
+                report.text = snapshot
+                message(snapshot)
+                if (auto) confirmLocalDevelopment(p)
+            }
+        }
+
+        add(projectContent, action("Aktueller Stand & nächste Schritte") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else {
+                show(chatPage, chat)
+                showProjectCockpit(p, githubToken(), false, false)
+            }
+        }, 52)
+        add(projectContent, action("Integrationsvorschläge") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else {
+                show(chatPage, chat)
+                showProjectCockpit(p, githubToken(), true, false)
+            }
+        }, 52)
+        add(projectContent, action("Lokalen Entwicklungsschritt starten") {
+            val p = selected
+            if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
+            else confirmLocalDevelopment(p)
+        }, 52)
+
         fun resolveProject(name: String?, current: GitHubProject?, token: String): GitHubProject {
             if (name == null) return current ?: error("Repository angeben, z. B. Lade Repository owner/name.")
             val full = GitHubWorkspace.normalize(name)
@@ -1075,7 +1155,27 @@ object DotChatHost {
             if (intent != null) {
                 val token = githubToken()
                 val current = selected
-                if (intent.operation == ProjectOperation.LOCAL_STATUS) {
+                if (intent.operation == ProjectOperation.EXPLAIN) {
+                    message(explainWorkflow(current))
+                } else if (intent.operation in setOf(ProjectOperation.ADVISE, ProjectOperation.INTEGRATIONS, ProjectOperation.AUTOPLAN)) {
+                    val integrations = intent.operation == ProjectOperation.INTEGRATIONS
+                    val auto = intent.operation == ProjectOperation.AUTOPLAN
+                    if (intent.name == null && current == null) {
+                        message("Noch kein Projekt ausgewählt. Schreib zum Beispiel: Lade Repository owner/name. Danach: Was würdest du mir empfehlen?")
+                    } else if (intent.name == null) {
+                        showProjectCockpit(checkNotNull(current), token, integrations, auto)
+                    } else {
+                        chatRequest("Projektstand und nächste Schritte erfassen", {
+                            val p = resolveProject(intent.name, current, token)
+                            p to (GitHubWorkspace.projectCockpit(p, token, integrations) + "\n\n" + DotLocalDevelopment.localSummary(p))
+                        }) { (p, snapshot) ->
+                            if (selected != p) displayProject(p)
+                            report.text = snapshot
+                            message(snapshot)
+                            if (auto) confirmLocalDevelopment(p)
+                        }
+                    }
+                } else if (intent.operation == ProjectOperation.LOCAL_STATUS) {
                     if (current == null) message("Noch kein GitHub-Projekt gewählt. Öffne zuerst ein Repository im GitHub-Tab, um seinen lokalen Git-Status zu prüfen.")
                     else {
                         externalWorkflowStatus = null

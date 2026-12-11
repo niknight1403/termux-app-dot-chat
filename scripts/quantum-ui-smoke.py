@@ -304,6 +304,23 @@ adb("shell", "input", "keyevent", "KEYCODE_BACK")
 tap(text("Repository öffnen"))
 find(contains("Lokalen Workspace vorbereiten: octocat/Hello-World"), timeout=90)
 find(contains("1/1 bestätigt"), timeout=180)
+
+# The screenshot's exact question must be handled as project advice, never as shell.
+type_command("was wuerdest du mir empfehlen")
+find(contains("Projektstand: octocat/Hello-World"), timeout=120)
+type_command("Was machst du gerade")
+find(lambda a: "Agent im Überblick" in a.get("text", "") and
+     "octocat/Hello-World" in a.get("text", ""), timeout=45)
+type_command("Welche Integrationen empfiehlst du")
+find(contains("Integrationsvorschläge: octocat/Hello-World"), timeout=120)
+type_command("Entwickle das Projekt autonom weiter")
+find(contains("Lokaler Entwicklungsschritt"), timeout=120)
+tap(text_casefold("Nur prüfen"))
+find(contains("Lokaler Entwicklungsdurchlauf: octocat/Hello-World"), timeout=90)
+find(lambda a: "Lokales Ergebnis" in a.get("text", "") and
+     "Diff-Prüfung bestanden" in a.get("text", ""), timeout=90)
+print("Project cockpit confirmed: natural advice, explanation, integrations and local Git checks", flush=True)
+
 tap(github_tab_for_workspace)
 tap_workspace_action("Neues lokales Projekt")
 tap(text("Projektname"))

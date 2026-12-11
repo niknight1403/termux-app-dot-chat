@@ -2,7 +2,7 @@ package com.nexusforge.ide
 
 import java.util.Locale
 
-enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE, DRAFT, HISTORY, AUDIT, REPAIR, LOCAL_STATUS }
+enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE, DRAFT, HISTORY, AUDIT, REPAIR, LOCAL_STATUS, ADVISE, INTEGRATIONS, AUTOPLAN, EXPLAIN }
 
 data class DotProjectIntent(val operation: ProjectOperation, val name: String? = null, val task: String? = null) {
     companion object {
@@ -49,6 +49,48 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
         )
         private val followUp = Regex("(?i)(?:,? +und +|, +)")
         private val advice = Regex("(?i)(?:gib|gebe|zeige) +mir +(tipps?|tips|vorschläge|empfehlungen)(?: +[^;|&]+)?")
+        // A conversational action is a closed intent, not permission to run arbitrary prose.
+        private val adviceRequest = Regex(
+            "(?:was w(?:ü|ue)rdest du(?: mir)?(?: f(?:ü|ue)r (?:das|dieses|mein) projekt)? empfehlen|was empfiehlst du(?: mir)?|" +
+                "was (?:sind|w(?:ä|ae)ren) (?:die )?n(?:ä|ae)chste(?:n)? schritte(?: (?:f(?:ü|ue)r (?:das|dieses|mein) projekt|im projekt))?|" +
+                "was ist der n(?:ä|ae)chste schritt(?: im projekt)?|was soll ich als n(?:ä|ae)chstes tun|" +
+                "wie geht es (?:mit (?:dem|meinem) projekt )?weiter|was fehlt noch(?: im projekt)?|" +
+                "(?:was|wie) ist der aktuelle (?:projektstand|stand (?:des projekts?|im projekt))|" +
+                "(?:zeig(?:e)?|ermittle|erfasse|pr(?:ü|ue)fe) (?:mir )?(?:automatisch )?(?:den )?(?:aktuellen )?" +
+                "(?:projektstand|stand (?:des projekts?|im projekt)|n(?:ä|ae)chste schritte|entwicklungsvorschl(?:ä|ae)ge))",
+            RegexOption.IGNORE_CASE
+        )
+        private val integrationsRequest = Regex(
+            "(?:welche integrationen (?:empfiehlst du(?: mir)?|sind (?:hier |im projekt )?sinnvoll|passen (?:zu (?:dem|diesem|meinem) projekt|hier))|" +
+                "(?:gib|gebe|zeig(?:e)?|nenne) (?:mir )?(?:sinnvolle )?(?:integrationsvorschl(?:ä|ae)ge|" +
+                "(?:vorschl(?:ä|ae)ge|empfehlungen) f(?:ü|ue)r integrationen)(?: (?:im projekt|f(?:ü|ue)r (?:das|dieses|mein) projekt))?|" +
+                "was (?:kann|sollte) ich (?:hier |im projekt )?(?:integrieren|intigrieren))",
+            RegexOption.IGNORE_CASE
+        )
+        private val autoplanRequest = Regex(
+            "(?:(?:mach(?:e)?|arbeite) (?:jetzt )?(?:autonom|selbstst(?:ä|ae)ndig|automatisch) weiter|" +
+                "entwickle (?:das|dieses|mein) projekt (?:jetzt )?(?:voll(?:st(?:ä|ae)ndig)? )?" +
+                "(?:autonom|selbstst(?:ä|ae)ndig|automatisch) weiter|" +
+                "starte (?:die )?(?:autonome|automatische) (?:projektentwicklung|weiterentwicklung|entwicklung)|" +
+                "(?:autonome|automatische) (?:projektentwicklung|weiterentwicklung|entwicklung) starten)",
+            RegexOption.IGNORE_CASE
+        )
+        private val explainRequest = Regex(
+            "(?:was (?:machst|tust|pr(?:ü|ue)fst) du (?:gerade|jetzt)|woran arbeitest du(?: gerade)?|" +
+                "(?:zeig(?:e)?|erkl(?:ä|ae)re) (?:mir )?(?:deinen|den) (?:aktuellen )?" +
+                "(?:fortschritt|arbeitsstand|workflow|letzten schritt)|(?:deinen|den) (?:aktuellen )?" +
+                "(?:fortschritt|arbeitsstand|workflow|letzten schritt) (?:zeigen|erkl(?:ä|ae)ren)|was hast du (?:gerade |bereits )?(?:gemacht|gepr(?:ü|ue)ft))",
+            RegexOption.IGNORE_CASE
+        )
+
+        private fun conversationOperation(text: String): ProjectOperation? = when {
+            adviceRequest.matches(text) -> ProjectOperation.ADVISE
+            integrationsRequest.matches(text) -> ProjectOperation.INTEGRATIONS
+            autoplanRequest.matches(text) -> ProjectOperation.AUTOPLAN
+            explainRequest.matches(text) -> ProjectOperation.EXPLAIN
+            else -> null
+        }
+
         private val draftRequest = Regex("(?i)(?:programmiere|implementiere|ergänze|füge +hinzu|verbessere|repariere) +[^;|&]+")
         private val shortName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 
@@ -56,6 +98,7 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
             if (input.length > 512 || input.any { it.isISOControl() }) return null
             val text = DotNaturalChat.normalize(input)
             if (text.isEmpty()) return null
+            conversationOperation(text.replace(Regex(" +"), " "))?.let { return DotProjectIntent(it) }
             if (listRequest.matches(text)) return DotProjectIntent(ProjectOperation.LIST)
             historyRequest.matchEntire(text)?.let { match ->
                 val candidate = match.groupValues[1]
@@ -75,6 +118,10 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
                 val detail = parts[1].trim()
                 if (repo?.operation == ProjectOperation.OPEN && repo.name != null) {
                     if (advice.matches(detail)) return DotProjectIntent(ProjectOperation.ANALYZE, repo.name)
+                    val conversational = conversationOperation(detail)
+                    if (conversational != null && conversational != ProjectOperation.EXPLAIN) {
+                        return DotProjectIntent(conversational, repo.name)
+                    }
                     if (draftRequest.matches(detail)) return DotProjectIntent(ProjectOperation.DRAFT, repo.name, detail)
                 }
                 return null

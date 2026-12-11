@@ -119,6 +119,37 @@ object GitHubWorkspace {
         return report.joinToString("\n")
     }
 
+    /** Inspect GitHub metadata without reading blobs, running CI, or editing the project. */
+    fun projectCockpit(p: GitHubProject, token: String, integrationsOnly: Boolean = false): String {
+        val name = normalize(p.fullName) ?: error("Ungültiges Repository")
+        val branch = p.defaultBranch.takeIf { it.isNotBlank() } ?: error("Kein Standardbranch vorhanden.")
+        val root = "/repos/$name"
+        val commit = JSONObject(get("$root/commits/${encode(branch)}", token))
+        val shaPattern = Regex("[0-9a-f]{40}")
+        val sha = commit.getString("sha").takeIf(shaPattern::matches) ?: error("Ungültige Commit-ID.")
+        val treeSha = commit.getJSONObject("commit").getJSONObject("tree").getString("sha")
+            .takeIf(shaPattern::matches) ?: error("Ungültige Dateibaum-ID.")
+        val tree = JSONObject(get("$root/git/trees/$treeSha?recursive=1", token))
+        val entries = tree.getJSONArray("tree")
+        val maxPaths = 25_000
+        val paths = (0 until minOf(entries.length(), maxPaths)).mapNotNull { i ->
+            entries.optJSONObject(i)?.takeIf { it.optString("type") == "blob" }?.optString("path")
+        }
+        val limited = entries.length() > maxPaths || tree.optBoolean("truncated")
+        val runs = if (integrationsOnly) emptyList() else try {
+            val response = JSONObject(get("$root/actions/runs?branch=${encode(branch)}&head_sha=$sha&per_page=20", token))
+            val items = response.getJSONArray("workflow_runs")
+            (0 until minOf(20, items.length())).mapNotNull { i ->
+                val row = items.optJSONObject(i) ?: return@mapNotNull null
+                ProjectCockpit.Run(row.optLong("workflow_id"), row.optLong("id"), row.optString("name"),
+                    row.optString("head_sha"), row.optString("status"), row.optString("conclusion"))
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return ProjectCockpit.render(p.copy(fullName = name), sha, paths, limited, runs, integrationsOnly)
+    }
+
     /** Read actual CI results without running code from the repository. */
     fun diagnose(p: GitHubProject, token: String): String {
         val name = normalize(p.fullName) ?: error("Ungültiges Repository")
