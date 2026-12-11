@@ -554,7 +554,7 @@ object DotChatHost {
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
         renderTools("")
-        // Credentials stay in the current screen instance, not in shell history or preferences.
+        // GitHub credentials can be saved locally; model credentials stay session-only.
         val projectScroll = ScrollView(activity)
         val projectContent = column().apply { setPadding(0, 0, 0, 0) }
         projectScroll.addView(projectContent)
@@ -569,10 +569,16 @@ object DotChatHost {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             isSaveEnabled = false
         }
-        val tokenField = field("GitHub-Token (nur Sitzung)", true)
+        val tokenField = field("GitHub-Token", true).apply {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                imeOptions = imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            }
+        }
         val repoField = field("owner/repository oder GitHub-URL")
+        val tokenState = label("Token-Speicher wird geprüft …", 13f, muted)
+        add(projectContent, tokenState)
         add(projectContent, tokenField, 52)
-        add(projectContent, repoField, 52)
         val projectStatus = label("Bereit", 13f, cyan, true)
         val report = label("", 13f, white).apply { setTextIsSelectable(true) }
         val resultList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -581,6 +587,69 @@ object DotChatHost {
         var proposedPatch: String? = null
         var busy = false
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val tokenStore = GitHubTokenStore(activity.applicationContext)
+        var savedToken: String? = null
+        var tokenStoreReady = false
+        fun githubToken() = tokenField.text.toString().trim().ifBlank { savedToken.orEmpty() }
+        fun refreshTokenState() {
+            tokenState.text = if (savedToken != null) "GitHub-Token auf diesem Gerät gespeichert." else "Kein GitHub-Token gespeichert."
+            tokenField.hint = if (savedToken != null) "Neuen GitHub-Token eingeben" else "GitHub-Token"
+        }
+        fun runTokenStorage(task: () -> String?, done: (String?) -> Unit) {
+            busy = true
+            executor.execute {
+                val result = runCatching { task() }
+                activity.runOnUiThread {
+                    busy = false
+                    tokenStoreReady = true
+                    if (!activity.isDestroyed) result.fold(done) {
+                        tokenState.text = "Token-Speicher nicht verfügbar. Token bei Bedarf entfernen und neu speichern."
+                    }
+                }
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            runTokenStorage(tokenStore::read) { savedToken = it; refreshTokenState() }
+        } else {
+            tokenState.text = "GitHub-Token auf dieser Android-Version nur für die Sitzung."
+        }
+        add(projectContent, action("GitHub-Token speichern") {
+            if (busy || !tokenStoreReady) return@action
+            val candidate = tokenField.text.toString().trim()
+            if (!GitHubTokenStore.valid(candidate)) {
+                tokenState.text = "Bitte einen gültigen GitHub-Token ohne Leerzeichen eingeben."
+                return@action
+            }
+            runTokenStorage({ tokenStore.save(candidate); candidate }) {
+                savedToken = it
+                // Only clear the same value; don't erase a newer edit during I/O.
+                if (tokenField.text.toString().trim() == candidate) tokenField.text.clear()
+                selected = null
+                sourceReview = null
+                proposedPatch = null
+                repoField.text.clear()
+                projectStatus.text = "Bereit"
+                report.text = ""
+                resultList.removeAllViews()
+                refreshTokenState()
+            }
+        }.apply { isEnabled = android.os.Build.VERSION.SDK_INT >= 23 }, 52)
+        add(projectContent, action("GitHub-Token entfernen") {
+            if (busy || !tokenStoreReady) return@action
+            runTokenStorage({ tokenStore.clear(); null }) {
+                savedToken = null
+                tokenField.text.clear()
+                sourceReview = null
+                proposedPatch = null
+                selected = null
+                repoField.text.clear()
+                report.text = ""
+                resultList.removeAllViews()
+                projectStatus.text = "Bereit"
+                refreshTokenState()
+            }
+        }.apply { isEnabled = android.os.Build.VERSION.SDK_INT >= 23 }, 52)
+        add(projectContent, repoField, 52)
         fun <T> request(task: () -> T, done: (T) -> Unit) {
             if (busy) return
             busy = true
@@ -611,7 +680,7 @@ object DotChatHost {
             report.text = p.fullName + "\n" + (if (p.privateRepo) "Privat" else "Öffentlich") + " · " + p.defaultBranch + "\n" + p.language + "\n" + p.description
         }
         add(projectContent, action("Meine GitHub-Projekte laden") {
-            val token = tokenField.text.toString().trim()
+            val token = githubToken()
             request({ GitHubWorkspace.list(token) }) { list ->
                 resultList.removeAllViews()
                 projectStatus.text = "${list.size} Projekte geladen (max. 500)"
@@ -620,7 +689,7 @@ object DotChatHost {
         }, 52)
         add(projectContent, action("Repository öffnen") {
             val name = repoField.text.toString()
-            val token = tokenField.text.toString().trim()
+            val token = githubToken()
             selected = null
             sourceReview = null
             proposedPatch = null
@@ -629,13 +698,13 @@ object DotChatHost {
         }, 52)
         add(projectContent, action("Projekt analysieren & Vorschläge") {
             val p = selected
-            val token = tokenField.text.toString().trim()
+            val token = githubToken()
             if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
             else request({ GitHubWorkspace.analyze(p, token) }) { report.text = SecretRedactor.redact(it) }
         }, 52)
         add(projectContent, action("GitHub-Verlauf anzeigen") {
             val p = selected
-            val token = tokenField.text.toString().trim()
+            val token = githubToken()
             if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
             else request({ GitHubWorkspace.history(p, token) }) { report.text = it }
         }, 52)
@@ -643,7 +712,7 @@ object DotChatHost {
         add(projectContent, label("Bis zu 8 ausgewählte Dateien, maximal 28.000 Zeichen. Vorschau prüfen; automatische Redaktion erkennt nicht alle Geheimnisse.", 12f, muted))
         add(projectContent, action("Quelltext-Stichprobe laden") {
             val p = selected
-            val token = tokenField.text.toString().trim()
+            val token = githubToken()
             if (p == null) projectStatus.text = "Bitte zuerst ein Repository öffnen."
             else {
                 sourceReview = null
@@ -778,17 +847,6 @@ object DotChatHost {
         projectAction("Vollständigen Diff anzeigen") { GitHubWorkspace.fullDiffCommand(it.fullName) }
         projectAction("Vorgemerkte Änderungen committen") { GitHubWorkspace.commitCommand(it.fullName) }
         projectAction("Arbeitsbranch pushen & Entwurfs-PR") { GitHubWorkspace.draftPullRequestCommand(it) }
-        add(projectContent, action("GitHub-Token & Projektliste leeren") {
-            if (busy) { projectStatus.text = "Bitte laufende Anfrage beenden lassen."; return@action }
-            tokenField.text.clear()
-            modelKeyField.text.clear()
-            sourceReview = null
-            proposedPatch = null
-            selected = null
-            report.text = ""
-            resultList.removeAllViews()
-            projectStatus.text = "Sitzungsdaten geleert"
-        }, 52)
         add(projectContent, label("DEINE REPOSITORIES", 12f, muted, true))
         add(projectContent, resultList)
         // Optional model planning shares the session-only gateway settings.
@@ -893,7 +951,7 @@ object DotChatHost {
             }
             val intent = DotProjectIntent.parse(command)
             if (intent != null) {
-                val token = tokenField.text.toString().trim()
+                val token = githubToken()
                 val current = selected
                 if (intent.operation == ProjectOperation.HISTORY) {
                     if (intent.name == null && current == null) {
@@ -987,7 +1045,7 @@ object DotChatHost {
 
         container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {}
-            override fun onViewDetachedFromWindow(view: View) { loop.close(); tokenField.text.clear(); modelKeyField.text.clear(); executor.shutdownNow() }
+            override fun onViewDetachedFromWindow(view: View) { loop.close(); savedToken = null; tokenField.text.clear(); modelKeyField.text.clear(); executor.shutdownNow() }
         })
         // Keep the real terminal visible during first-run bootstrap.
         select(shell)
