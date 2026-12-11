@@ -26,7 +26,7 @@ object DotCommandPlanner {
 
     fun isInteractive(command: String): Boolean =
         command.matches(Regex("proot-distro\\s+login\\s+[A-Za-z0-9_-]+")) ||
-            command in setOf("bash", "sh", "python", "python3", "node")
+            command in setOf("bash", "sh", "python", "python3", "node", GitHubCliRead.LOGIN)
     fun plan(input: String): String? {
         val raw = input.trim()
         if (raw.isEmpty() || raw.any { it == '\n' || it == '\r' || it.isISOControl() }) return null

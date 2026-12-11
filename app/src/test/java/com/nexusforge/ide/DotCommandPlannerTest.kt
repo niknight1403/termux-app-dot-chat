@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DotCommandPlannerTest {
+    @Test fun ollamaDiagnosticsStayLocalAndDoNotInstallOrDownloadAnything() {
+        val preflight = DotToolCatalog.resolve("Prüfe Ollama")!!.single().command
+        val probe = DotToolCatalog.resolve("Teste Ollama offline")!!.single().command
+        assertEquals(DotToolCategory.SERVICES, DotToolCategory.forTool("ollama_test"))
+        assertTrue(preflight.contains("dpkg --audit"))
+        assertTrue(preflight.contains("dpkg --print-architecture"))
+        assertTrue(preflight.contains("aarch64|x86_64"))
+        assertTrue(preflight.contains("apt-cache show ollama"))
+        assertTrue(probe.contains("http://127.0.0.1:11434/api/tags"))
+        assertTrue(probe.contains("http://127.0.0.1:11434/api/generate"))
+        assertTrue(probe.contains("curl -q --noproxy"))
+        assertTrue(probe.contains("set -o pipefail"))
+        assertFalse(probe.contains("--location"))
+        assertFalse(probe.contains("Authorization"))
+        assertFalse(preflight.contains("&& pkg install"))
+        assertFalse(probe.contains("&& ollama pull"))
+    }
+
     @Test fun startupMaintenanceIsRateLimitedAndKeepsExistingPackages() {
         val hour = 3_600_000L
         val attempt = 50 * hour
@@ -16,13 +34,28 @@ class DotCommandPlannerTest {
         assertTrue(script.contains("--no-remove --with-new-pkgs -y upgrade"))
         assertTrue(script.contains("--force-confold"))
         assertTrue(script.contains("dpkg-query"))
-        assertTrue(script.contains("ffmpeg -version"))
-        assertTrue(script.contains("magick -version"))
+        assertTrue(script.contains("probe ffmpeg -version"))
+        assertTrue(script.contains("magick"))
         assertFalse(script.contains("--allow-unauthenticated"))
         assertEquals(DotToolMaintenance.packages.size, DotToolMaintenance.packages.distinct().size)
         assertTrue(DotToolMaintenance.isManualRequest("Bitte installiere alle Werkzeuge!"))
         assertFalse(DotToolMaintenance.isManualRequest("Installiere keine Werkzeuge"))
         assertFalse(DotToolMaintenance.isManualRequest("Installiere alle Werkzeuge und führe einen Befehl aus"))
+    }
+
+    @Test fun firstStartRespectsExplicitChoiceAndStopsAfterSuccessfulProvisioning() {
+        val toolset = DotToolMaintenance.TOOLSET_VERSION
+        assertEquals(DotToolMaintenance.Mode.FIRST_START, DotToolMaintenance.mode(null, 0))
+        assertEquals(DotToolMaintenance.Mode.OFF, DotToolMaintenance.mode(null, toolset))
+        assertEquals(DotToolMaintenance.Mode.OFF, DotToolMaintenance.mode(false, 0))
+        assertEquals(DotToolMaintenance.Mode.MAINTENANCE, DotToolMaintenance.mode(true, toolset))
+        assertTrue("npm" in DotToolMaintenance.packages)
+        val script = DotToolMaintenance.script(maintenance = false)
+        assertTrue(script.contains("aarch64|x86_64"))
+        assertTrue(script.contains("probe ollama --version"))
+        assertFalse(script.contains("ollama pull"))
+        assertFalse(script.contains("ollama serve"))
+        assertFalse(script.contains("proot-distro install"))
     }
 
     @Test fun receiptAcceptsExactNonceWithTerminalPaddingAndRealExitCode() {

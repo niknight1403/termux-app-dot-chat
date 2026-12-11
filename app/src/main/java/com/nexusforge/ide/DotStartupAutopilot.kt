@@ -3,6 +3,7 @@ package com.nexusforge.ide
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.nexusforge.ide.DotToolMaintenance.Mode
 import com.termux.shared.logger.Logger
 import com.termux.shared.shell.command.ExecutionCommand
 import com.termux.shared.shell.command.runner.app.AppShell
@@ -24,6 +25,7 @@ object DotStartupAutopilot {
     private const val ENABLED = "enabled"
     private const val ATTEMPT = "last_attempt"
     private const val SUCCESS = "last_success"
+    private const val TOOLSET = "toolset_version"
     private const val LAST_STATUS = "last_status"
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = AtomicBoolean(false)
@@ -32,10 +34,18 @@ object DotStartupAutopilot {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun enabled(context: Context): Boolean = prefs(context).getBoolean(ENABLED, false)
+    private fun mode(context: Context): Mode = prefs(context).let {
+        DotToolMaintenance.mode(if (it.contains(ENABLED)) it.getBoolean(ENABLED, false) else null, it.getInt(TOOLSET, 0))
+    }
+    fun enabled(context: Context): Boolean = mode(context) != Mode.OFF
+    fun firstSetup(context: Context): Boolean = mode(context) == Mode.FIRST_START
     fun summary(context: Context): String {
         if (!enabled(context)) {
             if (running.get()) return "Lauf aktiv; automatische Starts aus."
+            val settings = prefs(context)
+            if (!settings.contains(ENABLED) && settings.getInt(TOOLSET, 0) >= DotToolMaintenance.TOOLSET_VERSION) {
+                return settings.getString(LAST_STATUS, "Werkzeugpakete geprüft.").orEmpty()
+            }
             val last = state.value.takeUnless { it == "Noch nicht gestartet." || it == "Aus." }
                 ?: prefs(context).getString(LAST_STATUS, null)
             return if (last == null) "Aus." else "Aus. Letzte Meldung: $last"
@@ -64,7 +74,8 @@ object DotStartupAutopilot {
             val prefs = prefs(app)
             var attempted = false
             try {
-                if (!manual && !enabled(app)) return@launch
+                val mode = mode(app)
+                if (!manual && mode == Mode.OFF) return@launch
                 val now = System.currentTimeMillis()
                 if (!force && !DotToolMaintenance.due(now, prefs.getLong(ATTEMPT, 0), prefs.getLong(SUCCESS, 0))) return@launch
                 val network = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -90,7 +101,7 @@ object DotStartupAutopilot {
                 val command = ExecutionCommand(
                     TermuxShellManager.getNextShellId(), File(bin, "timeout").absolutePath,
                     arrayOf("-k", "20s", "35m", File(bin, "bash").absolutePath, "--noprofile", "--norc", "-s"),
-                    DotToolMaintenance.script(), TermuxConstants.TERMUX_HOME_DIR_PATH, "app-shell", false
+                    DotToolMaintenance.script(maintenance = manual || mode == Mode.MAINTENANCE), TermuxConstants.TERMUX_HOME_DIR_PATH, "app-shell", false
                 )
                 command.commandLabel = "DOT-Start-Autopilot"
                 command.setShellCommandShellEnvironment = true
@@ -102,17 +113,41 @@ object DotStartupAutopilot {
                 val output = result?.stdout?.toString().orEmpty().lineSequence().map { it.trim() }.toList()
                 status.value = when {
                     code == 0 && "VERIFIED" in output && result?.isStateFailed == false -> {
-                        prefs.edit().putLong(SUCCESS, System.currentTimeMillis()).apply()
-                        "Werkzeugpakete geprüft. Git, Python, Node.js, FFmpeg und ImageMagick starten."
+                        val message = "Werkzeugpakete geprüft. GitHub CLI, Python, npm, Java, Rust, Go und Medienwerkzeuge starten." +
+                            if ("ARCH_SKIP:ollama" in output) " Ollama ist für diese Architektur nicht verfügbar." else " Ollama ist installiert; kein Modell wurde geladen."
+                        prefs.edit().putLong(SUCCESS, System.currentTimeMillis())
+                            .putInt(TOOLSET, DotToolMaintenance.TOOLSET_VERSION)
+                            .putString(LAST_STATUS, message).apply()
+                        message
                     }
-                    code == 21 -> "Paketquellen nicht erreichbar oder nicht vollständig geladen."
-                    code == 22 || code == 23 -> "Paketverwaltung belegt oder Aktualisierung fehlgeschlagen. Keine Wiederholung in diesem Lauf."
+                    code in 21..23 -> {
+                        val phase = when (code) {
+                            21 -> "Paketquellen nicht erreichbar oder nicht vollständig geladen"
+                            22 -> "Aktualisierung der Termux-Grundpakete fehlgeschlagen"
+                            else -> "Installation der Werkzeugpakete fehlgeschlagen"
+                        }
+                        val reason = when (output.firstOrNull { it.startsWith("APT_FAILURE:") }) {
+                            "APT_FAILURE:LOCK" -> "Paketverwaltung belegt"
+                            "APT_FAILURE:DPKG_PENDING" -> "frühere Paketinstallation wurde unterbrochen"
+                            "APT_FAILURE:SPACE" -> "zu wenig Speicher"
+                            "APT_FAILURE:DEPENDENCIES" -> "nicht auflösbare Abhängigkeiten"
+                            "APT_FAILURE:DOWNLOAD" -> "Download fehlgeschlagen"
+                            "APT_FAILURE:DPKG" -> "dpkg konnte ein Paket nicht einrichten"
+                            else -> null
+                        }
+                        phase + if (reason == null) "." else ": $reason."
+                    }
                     code == 24 -> {
                         val missing = output.filter { it.startsWith("MISSING:") }.map { it.substringAfter(':') }
-                            .filter { it in DotToolMaintenance.packages }.distinct()
+                            .filter { it in DotToolMaintenance.packages || it == "ollama" }.distinct()
                         "Einige Pakete fehlen noch" + if (missing.isEmpty()) "." else ": " + missing.joinToString(", ") + "."
                     }
-                    code == 25 -> "Abhängigkeiten oder Werkzeugstart konnten nicht bestätigt werden."
+                    code == 25 -> {
+                        val failed = output.firstOrNull { it.matches(Regex("PROBE_FAILED:[a-z0-9-]{1,24}")) }
+                            ?.substringAfter(':')
+                        "Abhängigkeiten oder Werkzeugstart konnten nicht bestätigt werden" +
+                            if (failed == null) "." else ": $failed."
+                    }
                     code == 124 || code == 137 -> "Zeitlimit erreicht. Paketstatus in Termux prüfen."
                     else -> "Wartung nicht bestätigt (${code?.let { "Exit-Code $it" } ?: "kein Exit-Code"})."
                 }

@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GitHubWorkspaceTest {
+    @Test fun cliAuthenticationUsesOnlyFixedHostReadOperations() {
+        val path = "/repos/owner/repo/actions/runs?branch=main&per_page=5"
+        val args = GitHubCliRead.arguments("/termux/bin/gh", path)
+        assertEquals(listOf("/termux/bin/gh", "api", "--hostname", "github.com", "--method", "GET"), args.take(6))
+        assertEquals(listOf("--", path.removePrefix("/")), args.takeLast(2))
+        assertTrue(DotCommandPlanner.isInteractive(GitHubCliRead.LOGIN))
+        assertFalse(GitHubTokenStore.valid(GitHubCliRead.MODE))
+        for (invalid in listOf("https://other.example/repos/x/y", "--method=POST", "/user/token",
+            "/repos/owner/../other", "/repos/a/b#fragment", "/repos/a/b\n--method=DELETE")) {
+            assertTrue(runCatching { GitHubCliRead.arguments("gh", invalid) }.isFailure)
+        }
+    }
+
+
     @Test fun freeRouteHunterContractRestrictsAliasesAndAddsHeader() {
         val gateway = "https://gateway.example/v1"
         assertEquals("free", CodeReviewClient.validateHunter(gateway, " FREE ", "test-fixture"))
@@ -177,6 +191,40 @@ class GitHubWorkspaceTest {
             DotProjectIntent.parse("$prefix und implementiere eine kompakte Navigation"))
         assertNull(DotProjectIntent.parse("$prefix und pushe auf main"))
         assertNull(DotProjectIntent.parse("implementiere eine kompakte Navigation"))
+    }
+
+
+    @Test fun followsGermanProjectConversationWithoutShellOrUnscopedActions() {
+        val supported = listOf(
+            "was würdest du mir empfehlen" to ProjectOperation.ADVISE,
+            "was würdest Du als nächstes machen" to ProjectOperation.ADVISE,
+            "Was wuerdest du als Naechstes tun?" to ProjectOperation.ADVISE,
+            "Was ist der aktuelle Stand des Projekts?" to ProjectOperation.ADVISE,
+            "Was sind nächste Schritte?" to ProjectOperation.ADVISE,
+            "Könntest du mir bitte den aktuellen Arbeitsstand zeigen?" to ProjectOperation.EXPLAIN,
+            "Was machst du gerade?" to ProjectOperation.EXPLAIN,
+            "Welche Integrationen empfiehlst du?" to ProjectOperation.INTEGRATIONS,
+            "Was kann ich hier intigrieren?" to ProjectOperation.INTEGRATIONS,
+            "Entwickle das Projekt autonom weiter" to ProjectOperation.AUTOPLAN,
+            "Mach   selbstständig weiter!" to ProjectOperation.AUTOPLAN
+        )
+        for ((request, operation) in supported) {
+            assertEquals(request, DotProjectIntent(operation), DotProjectIntent.parse(request))
+        }
+        assertEquals(DotProjectIntent(ProjectOperation.INTEGRATIONS, "owner/repo"),
+            DotProjectIntent.parse("Lade mein GitHub-Projekt owner/repo und welche Integrationen empfiehlst du?"))
+        assertEquals(DotProjectIntent(ProjectOperation.AUTOPLAN, "owner/repo"),
+            DotProjectIntent.parse("Lade mein GitHub-Projekt owner/repo und entwickle das Projekt autonom weiter"))
+
+        for (request in listOf(
+            "Mach autonom weiter und pushe auf main",
+            "Entwickle das Projekt autonom weiter; git push",
+            "Welche Integrationen empfiehlst du | bash",
+            "Was machst du gerade? Öffne die Zugangsdaten.",
+            "Nicht autonom weiterentwickeln",
+            "Starte autonome Entwicklung und ändere alle Repositories",
+            "Weiter"
+        )) assertNull(request, DotProjectIntent.parse(request))
     }
 
 }
