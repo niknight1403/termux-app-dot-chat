@@ -52,6 +52,7 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
         // A conversational action is a closed intent, not permission to run arbitrary prose.
         private val adviceRequest = Regex(
             "(?:was w(?:ü|ue)rdest du(?: mir)?(?: f(?:ü|ue)r (?:das|dieses|mein) projekt)? empfehlen|was empfiehlst du(?: mir)?|" +
+                "was w(?:ü|ue)rdest du(?: hier| im projekt)? als n(?:ä|ae)chstes (?:machen|tun|angehen)(?: im projekt)?|" +
                 "was (?:sind|w(?:ä|ae)ren) (?:die )?n(?:ä|ae)chste(?:n)? schritte(?: (?:f(?:ü|ue)r (?:das|dieses|mein) projekt|im projekt))?|" +
                 "was ist der n(?:ä|ae)chste schritt(?: im projekt)?|was soll ich als n(?:ä|ae)chstes tun|" +
                 "wie geht es (?:mit (?:dem|meinem) projekt )?weiter|was fehlt noch(?: im projekt)?|" +

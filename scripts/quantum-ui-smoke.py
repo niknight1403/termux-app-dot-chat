@@ -306,8 +306,12 @@ find(contains("Lokalen Workspace vorbereiten: octocat/Hello-World"), timeout=90)
 find(contains("1/1 bestätigt"), timeout=180)
 
 # The screenshot's exact question must be handled as project advice, never as shell.
-type_command("was wuerdest du mir empfehlen")
-find(contains("Projektstand: octocat/Hello-World"), timeout=120)
+type_command("was wuerdest Du als naechstes machen")
+find(lambda a: "Projektstand: octocat/Hello-World" in a.get("text", "")
+     and "Nächste Schritte (nach Priorität)" in a.get("text", ""), timeout=120)
+type_command("Installiere alle Werkzeuge")
+find(contains("Fehlende registrierte Termux-Pakete"), timeout=45)
+tap(text_casefold("Abbrechen"))
 type_command("Was machst du gerade")
 find(lambda a: "Agent im Überblick" in a.get("text", "") and
      "octocat/Hello-World" in a.get("text", ""), timeout=45)

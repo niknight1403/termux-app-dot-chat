@@ -183,6 +183,8 @@ class GitHubWorkspaceTest {
     @Test fun followsGermanProjectConversationWithoutShellOrUnscopedActions() {
         val supported = listOf(
             "was würdest du mir empfehlen" to ProjectOperation.ADVISE,
+            "was würdest Du als nächstes machen" to ProjectOperation.ADVISE,
+            "Was wuerdest du als Naechstes tun?" to ProjectOperation.ADVISE,
             "Was ist der aktuelle Stand des Projekts?" to ProjectOperation.ADVISE,
             "Was sind nächste Schritte?" to ProjectOperation.ADVISE,
             "Könntest du mir bitte den aktuellen Arbeitsstand zeigen?" to ProjectOperation.EXPLAIN,

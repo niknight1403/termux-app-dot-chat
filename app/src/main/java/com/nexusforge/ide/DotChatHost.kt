@@ -1148,6 +1148,7 @@ object DotChatHost {
 
         extraIntent = route@ { command ->
             if (DotToolMaintenance.isManualRequest(command)) {
+                message("Werkzeug-Wartung: wartet auf Freigabe. Dabei wird kein Repository geöffnet oder geklont.")
                 confirmToolMaintenance()
                 return@route true
             }
