@@ -435,6 +435,21 @@ object DotChatHost {
             }
             dialog.show()
         }
+        fun confirmToolMaintenance() {
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("Alle Werkzeug-Packs prüfen")
+                .setMessage("Fehlende registrierte Termux-Pakete ergänzen und vorhandene aktualisieren? " +
+                    "Nur ungetaktetes Internet, mindestens 3 GiB freier Speicher, keine zusätzlichen Distributionen. " +
+                    "Der automatische Start bleibt unverändert.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Einmal starten") { _, _ ->
+                    if (DotStartupAutopilot.runOnce(activity)) {
+                        openStartupAutopilot()
+                    } else {
+                        android.widget.Toast.makeText(activity, "Werkzeug-Wartung läuft bereits.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.show()
+        }
         val expandedToolSections = mutableSetOf<String>()
         fun fillToolRows(parent: LinearLayout, tools: List<DotTool>) {
             for (tool in tools) {
@@ -474,7 +489,8 @@ object DotChatHost {
             val filter = query.trim().lowercase(java.util.Locale.ROOT)
             if (filter.isEmpty()) {
                 toolCount.text = "${DotToolCatalog.tools.size} Werkzeuge · Gruppe zum Öffnen antippen"
-                toolSection("shortcuts", "Schnellzugriff", 4) { rows ->
+                toolSection("shortcuts", "Schnellzugriff", 5) { rows ->
+                    add(rows, action("Alle Werkzeug-Packs prüfen") { confirmToolMaintenance() }, 52)
                     add(rows, action("Start-Autopilot") { openStartupAutopilot() }, 52)
                     add(rows, action("Ubuntu öffnen") { prepare("Starte Ubuntu") }, 52)
                     add(rows, action("Ubuntu verlassen") { prepare("exit") }, 52)
@@ -832,6 +848,10 @@ object DotChatHost {
         }
 
         extraIntent = route@ { command ->
+            if (DotToolMaintenance.isManualRequest(command)) {
+                confirmToolMaintenance()
+                return@route true
+            }
             val intent = DotProjectIntent.parse(command)
             if (intent != null) {
                 val token = tokenField.text.toString().trim()
@@ -852,6 +872,12 @@ object DotChatHost {
                         displayProject(p)
                         when (intent.operation) {
                             ProjectOperation.OPEN -> message("Repository geladen: " + p.fullName + "\nBranch: " + p.defaultBranch + "\nSprache: " + p.language + "\nAuftrag: Analysiere Projekt")
+                            ProjectOperation.DRAFT -> {
+                                patchTask.setText(intent.task.orEmpty())
+                                projectStatus.text = "Auftrag vorbereitet. Quelltext-Stichprobe vor der KI-Anfrage prüfen."
+                                message("Entwicklungsauftrag für " + p.fullName + " im GitHub Workspace vorbereitet. Keine Daten an KI gesendet und nichts geändert.")
+                                show(projectsPage, projects)
+                            }
                             ProjectOperation.ANALYZE -> {
                                 report.text = SecretRedactor.redact(analysis.orEmpty())
                                 message(analysis.orEmpty())

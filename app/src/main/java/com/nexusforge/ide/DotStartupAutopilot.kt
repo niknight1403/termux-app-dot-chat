@@ -34,7 +34,12 @@ object DotStartupAutopilot {
 
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(ENABLED, false)
     fun summary(context: Context): String {
-        if (!enabled(context)) return if (running.get()) "Lauf aktiv; automatische Starts aus." else "Aus."
+        if (!enabled(context)) {
+            if (running.get()) return "Lauf aktiv; automatische Starts aus."
+            val last = state.value.takeUnless { it == "Noch nicht gestartet." || it == "Aus." }
+                ?: prefs(context).getString(LAST_STATUS, null)
+            return if (last == null) "Aus." else "Aus. Letzte Meldung: $last"
+        }
         return if (state.value == "Noch nicht gestartet.") prefs(context).getString(LAST_STATUS, state.value).orEmpty() else state.value
     }
 
@@ -47,13 +52,19 @@ object DotStartupAutopilot {
     @JvmStatic
     @JvmOverloads
     fun onForeground(context: Context, force: Boolean = false) {
+        start(context, force, manual = false)
+    }
+
+    fun runOnce(context: Context): Boolean = start(context, force = true, manual = true)
+
+    private fun start(context: Context, force: Boolean, manual: Boolean): Boolean {
         val app = context.applicationContext
-        if (!enabled(app) || !running.compareAndSet(false, true)) return
+        if ((!manual && !enabled(app)) || !running.compareAndSet(false, true)) return false
         worker.launch {
             val prefs = prefs(app)
             var attempted = false
             try {
-                if (!enabled(app)) return@launch
+                if (!manual && !enabled(app)) return@launch
                 val now = System.currentTimeMillis()
                 if (!force && !DotToolMaintenance.due(now, prefs.getLong(ATTEMPT, 0), prefs.getLong(SUCCESS, 0))) return@launch
                 val network = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -72,7 +83,7 @@ object DotStartupAutopilot {
                     status.value = "Für die Wartung müssen mindestens 3 GiB frei sein."
                     return@launch
                 }
-                if (!enabled(app)) return@launch
+                if (!manual && !enabled(app)) return@launch
                 prefs.edit().putLong(ATTEMPT, now).apply()
                 attempted = true
                 status.value = "Paketprüfung läuft im Hintergrund …"
@@ -112,5 +123,6 @@ object DotStartupAutopilot {
                 running.set(false)
             }
         }
+        return true
     }
 }

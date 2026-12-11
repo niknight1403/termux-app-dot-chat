@@ -17,6 +17,13 @@ internal object DotToolMaintenance {
         return now - lastAttempt >= interval
     }
 
+    fun isManualRequest(text: String): Boolean =
+        DotNaturalChat.normalize(text).lowercase(java.util.Locale.ROOT) in setOf(
+            "installiere alle werkzeuge", "installiere alle werkzeug-packs",
+            "installiere alle werkzeuggruppen", "installiere alle packs", "installiere alle tools",
+            "installiere alles an werkzeugen"
+        )
+
     fun script(): String = """
         set -eu
         export DEBIAN_FRONTEND=noninteractive

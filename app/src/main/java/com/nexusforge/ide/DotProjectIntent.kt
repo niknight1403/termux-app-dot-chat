@@ -2,9 +2,9 @@ package com.nexusforge.ide
 
 import java.util.Locale
 
-enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE }
+enum class ProjectOperation { LIST, OPEN, ANALYZE, CLONE, STATUS, UPDATE, DRAFT }
 
-data class DotProjectIntent(val operation: ProjectOperation, val name: String? = null) {
+data class DotProjectIntent(val operation: ProjectOperation, val name: String? = null, val task: String? = null) {
     companion object {
         private const val FILLER = "(?:(?:bitte|jetzt|nun) +){0,3}"
         private const val PROJECT = "(?:(?:mein(?:e|en)?|das|dieses|den) +)?" +
@@ -30,6 +30,9 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
             " +(?:zum +weiterentwickeln|zur +weiterentwicklung|um +es +weiterzuentwickeln|bitte)$",
             RegexOption.IGNORE_CASE
         )
+        private val followUp = Regex("(?i)(?:,? +und +|, +)")
+        private val advice = Regex("(?i)(?:gib|gebe|zeige) +mir +(tipps?|tips|vorschläge|empfehlungen)(?: +[^;|&]+)?")
+        private val draftRequest = Regex("(?i)(?:programmiere|implementiere|ergänze|füge +hinzu|verbessere|repariere) +[^;|&]+")
         private val shortName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 
         fun parse(input: String): DotProjectIntent? {
@@ -37,6 +40,16 @@ data class DotProjectIntent(val operation: ProjectOperation, val name: String? =
             val text = DotNaturalChat.normalize(input)
             if (text.isEmpty()) return null
             if (listRequest.matches(text)) return DotProjectIntent(ProjectOperation.LIST)
+            val parts = text.split(followUp, limit = 2)
+            if (parts.size == 2) {
+                val repo = parse(parts[0])
+                val detail = parts[1].trim()
+                if (repo?.operation == ProjectOperation.OPEN && repo.name != null) {
+                    if (advice.matches(detail)) return DotProjectIntent(ProjectOperation.ANALYZE, repo.name)
+                    if (draftRequest.matches(detail)) return DotProjectIntent(ProjectOperation.DRAFT, repo.name, detail)
+                }
+                return null
+            }
             val matched = projectRequest.matchEntire(text)
             val politeOpen = if (matched == null) {
                 politeOpenRequest.matchEntire(input.trim().trimEnd('.', '!', '?').trimEnd())

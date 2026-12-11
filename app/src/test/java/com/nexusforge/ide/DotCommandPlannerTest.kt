@@ -20,6 +20,9 @@ class DotCommandPlannerTest {
         assertTrue(script.contains("magick -version"))
         assertFalse(script.contains("--allow-unauthenticated"))
         assertEquals(DotToolMaintenance.packages.size, DotToolMaintenance.packages.distinct().size)
+        assertTrue(DotToolMaintenance.isManualRequest("Bitte installiere alle Werkzeuge!"))
+        assertFalse(DotToolMaintenance.isManualRequest("Installiere keine Werkzeuge"))
+        assertFalse(DotToolMaintenance.isManualRequest("Installiere alle Werkzeuge und führe einen Befehl aus"))
     }
 
     @Test fun receiptAcceptsExactNonceWithTerminalPaddingAndRealExitCode() {
