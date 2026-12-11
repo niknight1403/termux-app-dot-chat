@@ -4,6 +4,8 @@ Android-Fork von Termux mit Orbit Nexus und lokaler DOT-Shell-Steuerung.
 
 Im DOT-Chat kannst du beispielsweise `lade jetzt mein Github Repositery Projekt Agentforge2 zum weiterentwickeln` schreiben. Ein Kurzname wird in deiner verbundenen GitHub-Projektliste gesucht. Für ein öffentliches Repository geht auch ohne Anmeldung `Lade Repository niknight1403/Agentforge2`. **Laden** öffnet die Projektansicht; **Klone Repository …** legt ausdrücklich eine lokale Arbeitskopie an. Der Zusatz „zum Weiterentwickeln“ startet keine Shell-Befehle und ändert keinen Code.
 
+**Start-Autopilot:** Unter **Tools → Schnellzugriff → Start-Autopilot** kannst du die Wartung einmalig erlauben und wieder ausschalten. Nach einem erfolgreichen Lauf prüft sie frühestens nach 24 Stunden beim nächsten Öffnen erneut, nach einem Fehler frühestens nach einer Stunde. Sie läuft außerhalb deiner Shell-Sitzung, nur bei ungetaktetem Internet und mit mindestens 3 GiB freiem Speicher. Verfügbare, fest registrierte Termux-Pakete werden ergänzt, bestehende Pakete ohne erzwungene Deinstallationen aktualisiert und zentrale Programme gestartet. Dafür nutzt die App deine vorhandenen Paketquellen. Fremde Plugins, Android-Apps und zusätzliche Linux-Distributionen werden nicht automatisch installiert.
+
 Die folgenden Hinweise stammen aus dem Termux-Projekt.
 
 [![Build status](https://github.com/termux/termux-app/workflows/Build/badge.svg)](https://github.com/termux/termux-app/actions)

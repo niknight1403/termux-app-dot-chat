@@ -28,6 +28,7 @@ import android.widget.Toast;
 
 import com.termux.R;
 import com.nexusforge.ide.DotChatHost;
+import com.nexusforge.ide.DotStartupAutopilot;
 import com.termux.app.api.file.FileReceiverActivity;
 import com.termux.app.terminal.TermuxActivityRootView;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
@@ -311,6 +312,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         if (mIsInvalidState) return;
 
+        DotStartupAutopilot.onForeground(this);
+
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onResume();
 
@@ -406,6 +409,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                             launchFailsafe = intent.getExtras().getBoolean(TERMUX_ACTIVITY.EXTRA_FAILSAFE_SESSION, false);
                         }
                         mTermuxTerminalSessionActivityClient.addNewSession(launchFailsafe, null);
+                        if (!launchFailsafe) DotStartupAutopilot.onForeground(TermuxActivity.this);
                     } catch (WindowManager.BadTokenException e) {
                         // Activity finished - ignore.
                     }

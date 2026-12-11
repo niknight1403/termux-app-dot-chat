@@ -1,8 +1,15 @@
 <resources>
+    <!-- Orbit-Nexus: tiefes Schwarz, ruhige Flächen, gezielte Cyan-/Violett-Akzente. -->
     <color name="orbit_black">#050509</color>
     <color name="orbit_panel">#11111B</color>
-    <color name="orbit_cyan">#51E7ED</color>
-    <color name="orbit_violet">#BD9AFF</color>
+    <color name="orbit_surface">#0B0F16</color>
+    <color name="orbit_cyan">#0ADDFF</color>
+    <color name="orbit_cyan_muted">#2A98C8</color>
+    <color name="orbit_violet">#B25CFF</color>
+    <color name="orbit_violet_muted">#8A4FFF</color>
     <color name="orbit_text">#F3F0FB</color>
+    <color name="orbit_text_muted">#9FB3C8</color>
+    <color name="orbit_success">#6EE7B7</color>
+    <color name="orbit_error">#F87171</color>
     <color name="orbit_message">#302040</color>
 </resources>

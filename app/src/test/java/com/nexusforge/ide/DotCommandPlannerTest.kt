@@ -4,6 +4,55 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DotCommandPlannerTest {
+    @Test fun startupMaintenanceIsRateLimitedAndKeepsExistingPackages() {
+        val hour = 3_600_000L
+        val attempt = 50 * hour
+        assertTrue(DotToolMaintenance.due(attempt, 0, 0))
+        assertFalse(DotToolMaintenance.due(attempt + hour - 1, attempt, 0))
+        assertTrue(DotToolMaintenance.due(attempt + hour, attempt, 0))
+        assertFalse(DotToolMaintenance.due(attempt + 24 * hour - 1, attempt, attempt + 1))
+        assertTrue(DotToolMaintenance.due(attempt + 24 * hour, attempt, attempt + 1))
+        val script = DotToolMaintenance.script()
+        assertTrue(script.contains("--no-remove --with-new-pkgs -y upgrade"))
+        assertTrue(script.contains("--force-confold"))
+        assertTrue(script.contains("dpkg-query"))
+        assertTrue(script.contains("ffmpeg -version"))
+        assertTrue(script.contains("magick -version"))
+        assertFalse(script.contains("--allow-unauthenticated"))
+        assertEquals(DotToolMaintenance.packages.size, DotToolMaintenance.packages.distinct().size)
+        assertTrue(DotToolMaintenance.isManualRequest("Bitte installiere alle Werkzeuge!"))
+        assertFalse(DotToolMaintenance.isManualRequest("Installiere keine Werkzeuge"))
+        assertFalse(DotToolMaintenance.isManualRequest("Installiere alle Werkzeuge und führe einen Befehl aus"))
+    }
+
+    @Test fun receiptAcceptsExactNonceWithTerminalPaddingAndRealExitCode() {
+        val receipt = DotShellReceipt("ad4cbbcc41dd")
+        assertNull(receipt.completion(receipt.wrap("true")))
+        assertNull(receipt.completion("D+E:wrong-session:0"))
+        assertNull(receipt.completion("D+E:ad4cbbcc41dd:256"))
+        assertNull(receipt.completion("output D+E:ad4cbbcc41dd:0"))
+        assertEquals("0", receipt.completion("media output\r\n  D+E:ad4cbbcc41dd:0  \r\n~ $")?.groupValues?.get(1))
+        assertEquals("1", receipt.completion("D+B:ad4cbbcc41dd\nD+E:ad4cbbcc41dd:1\n~ $")?.groupValues?.get(1))
+    }
+
+    @Test fun registeredMediaInstallPreservesConfigWithoutPrompting() {
+        val steps = DotToolCatalog.resolve("Installiere Medienwerkzeuge")!!
+        for (command in listOf(steps[1].command, steps[2].command)) {
+            assertTrue(command.contains("DEBIAN_FRONTEND=noninteractive apt"))
+            assertTrue(command.contains("DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get"))
+            assertEquals(2, command.split("Dpkg::Options::=--force-confold").size - 1)
+        }
+    }
+
+    @Test fun toolSectionsCoverTheCatalogAndHaveAFallback() {
+        val categories = DotToolCatalog.tools.groupBy { DotToolCategory.forTool(it.id) }
+        assertFalse(categories.containsKey(DotToolCategory.OTHER))
+        assertEquals(DotToolCatalog.tools.size, categories.values.sumOf { it.size })
+        assertEquals(DotToolCategory.FILES, DotToolCategory.forTool("files"))
+        assertEquals(DotToolCategory.DEVELOPMENT, DotToolCategory.forTool("git_status"))
+        assertEquals(DotToolCategory.OTHER, DotToolCategory.forTool("future_tool"))
+    }
+
     @Test fun toolRequestBecomesPackageInstallation() {
         val command = DotCommandPlanner.plan("installiere alles an Werkzeugen")
         assertNotNull(command)
