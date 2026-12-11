@@ -300,3 +300,9 @@ Commit messages **must** use the [Conventional Commits](https://www.conventional
 ## DOT Chat 0.119.0 – natürliche Terminalaufträge
 
 Alltagssprache wird lokal auf registrierte Befehlspläne abgebildet, auch ohne Modell oder Docker. Beispiele: „Wie ist der Git Status?“, „Wechsle in den Ordner /root/villaforge“, „Finde meine Projektdateien und danach teste das Node Projekt“. Der Agent prüft echte Exit-Codes und stoppt bei einem Fehler. Neue Werkzeuge: Git-Status/Verlauf/Diff, Node-Build und Tests, Python-Tests und virtuelle Umgebung, Docker-Diagnose, LiteLLM-Health, Netzwerk, RAM und Dateisuche. Der optionale Modellplaner wählt ausschließlich registrierte Werkzeuge; unbekannte lokale Prosa wird nicht als Shellcode ausgeführt. Explizites shell: bleibt manuelle Shell-Eingabe. Projekt-Skripte nur in vertrauenswürdigen Repositories ausführen.
+
+### Ollama auf dem Android-Gerät prüfen
+
+1. Im DOT-Chat **Prüfe Ollama** ausführen. Die Diagnose unterscheidet Proot/Linux, Root, unterbrochene Paketkonfiguration, fehlenden Paketindex und zu wenig freien Speicher. Sie ändert keine Pakete. Das empfohlene kleine Profil prüft mindestens 1 GiB freien Speicher auf aarch64 oder x86_64; das ist keine Zusage für jedes Gerät.
+2. In einer normalen Termux-Shell nach erfolgreicher Diagnose den vorhandenen Ollama-Dienst mit `OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 OLLAMA_CONTEXT_LENGTH=2048 ollama serve` starten. Einmal online in einer zweiten Sitzung `ollama pull qwen2.5:0.5b` ausführen. Falls nötig, `jq` ebenfalls einmal über Termux installieren.
+3. Im Flugmodus in einer separaten Sitzung **Teste Ollama offline** ausführen. Das Werkzeug ruft ausschließlich den lokalen Dienst auf, sendet keine Projektdateien und erwartet eine vollständige, nicht leere Streaming-Antwort. Für eine Prüfung nach Prozessneustart den Dienst erneut starten. Der normale HTTPS-Gateway-Pfad bleibt davon getrennt.
