@@ -265,6 +265,35 @@ failed = find(lambda a: "[ERR]" in a.get("text", "") and "[STEP 2/3]" in a.get("
 assert "[STEP 3/3]" not in failed["text"]
 assert "Exit-Code 1" in failed["text"]
 
+# Workspace actions may be below the fold on a narrow or restored window.
+# Exercise real scrolling and only tap the full visible touch target.
+def tap_workspace_action(label):
+    output = adb("shell", "wm", "density")
+    density = int(re.findall(r"(?:Physical|Override) density: (\d+)", output)[-1])
+    target_height = 48 * density / 160
+    for attempt in range(7):
+        tree = snapshot()
+        pane = next(n for n in tree.iter("node") if rid("dot_chat_container")(n.attrib))
+        viewport = next(n for n in pane.iter("node")
+                        if n.get("class") == "android.widget.ScrollView" and n.get("scrollable") == "true")
+        left, top, right, bottom = map(int, re.findall(r"\d+", viewport.get("bounds", "")))
+        for node in viewport.iter("node"):
+            if node.get("text") != label or node.get("enabled") != "true" or node.get("clickable") != "true":
+                continue
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+            if top <= y1 < y2 <= bottom and y2 - y1 >= target_height:
+                adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                time.sleep(1)
+                return
+        if attempt == 6:
+            break
+        x = str((left + right) // 2)
+        margin = max(1, (bottom - top) // 6)
+        start, end = (top + margin, bottom - margin) if attempt == 0 else (bottom - margin, top + margin)
+        adb("shell", "input", "swipe", x, str(start), x, str(end), "400")
+        time.sleep(0.5)
+    raise AssertionError(f"Workspace action not reachable after scrolling: {label}")
+
 github_tab_for_workspace = lambda a: a.get("text", "").endswith("GitHub")
 tap(github_tab_for_workspace)
 tap(text("owner/repository oder GitHub-URL"))
@@ -275,7 +304,7 @@ tap(text("Repository öffnen"))
 find(contains("Lokalen Workspace vorbereiten: octocat/Hello-World"), timeout=90)
 find(contains("1/1 bestätigt"), timeout=180)
 tap(github_tab_for_workspace)
-tap(text("Neues lokales Projekt"))
+tap_workspace_action("Neues lokales Projekt")
 tap(text("Projektname"))
 adb("shell", "input", "text", "dot-smoke-local")
 tap(text_casefold("Anlegen"))
@@ -283,7 +312,7 @@ find(contains("Neues Projekt anlegen: dot-smoke-local"))
 find(contains("1/1 bestätigt"), timeout=90)
 
 tap(github_tab_for_workspace)
-tap(text("Offline-Projekte anzeigen"))
+tap_workspace_action("Offline-Projekte anzeigen")
 tap(lambda a: a.get("text") == "octocat/Hello-World" and a.get("class", "").endswith("Button"))
 find(contains("Projekt-Gedächtnis"))
 tap(text("Projektnotiz"))
@@ -297,7 +326,7 @@ find(contains("1/1 bestätigt"), timeout=90)
 adb("shell", "am", "force-stop", "com.termux")
 adb("shell", "am", "start", "-W", "-n", "com.termux/.app.TermuxActivity")
 tap(github_tab_for_workspace)
-tap(text("Offline-Projekte anzeigen"))
+tap_workspace_action("Offline-Projekte anzeigen")
 tap(lambda a: a.get("text") == "octocat/Hello-World" and a.get("class", "").endswith("Button"))
 find(text("Offline-Nachweis"))
 tap(text_casefold("Schließen"))
