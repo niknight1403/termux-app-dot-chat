@@ -27,10 +27,13 @@ object DotToolCatalog {
         "if [ -x /usr/bin/apt-get ] && [ -r /etc/os-release ]; then $linux; " +
             "elif [ -x /data/data/com.termux/files/usr/bin/apt ] && [ \"$(id -u)\" != 0 ]; then $termux; " +
             "else printf '%s\\n' 'Unbekannte Umgebung' >&2; false; fi"
+    // Keep locally edited configuration without blocking on dpkg's conffile prompt.
+    private const val KEEP_CONFIG = "-o Dpkg::Options::=--force-confold"
+    private fun unattended(command: String): String = "DEBIAN_FRONTEND=noninteractive $command"
     private fun packages(termux: String, linux: String) =
-        step("Werkzeuge installieren", env("apt install -y $termux", "/usr/bin/apt-get install -y $linux"))
+        step("Werkzeuge installieren", env(unattended("apt install -y $KEEP_CONFIG $termux"), unattended("/usr/bin/apt-get install -y $KEEP_CONFIG $linux")))
     private val refresh = step("Paketlisten aktualisieren", env("apt update", "/usr/bin/apt-get update"))
-    private val upgrade = step("Bibliotheken und Pakete aktualisieren", env("apt full-upgrade -y", "/usr/bin/apt-get upgrade -y"))
+    private val upgrade = step("Bibliotheken und Pakete aktualisieren", env(unattended("apt full-upgrade -y $KEEP_CONFIG"), unattended("/usr/bin/apt-get upgrade -y $KEEP_CONFIG")))
     private fun install(id: String, title: String, request: String, termux: String, linux: String, verify: String) =
         DotTool(id, title, request, listOf(refresh, upgrade, packages(termux, linux), step("Installation verifizieren", verify)), true)
 
@@ -42,7 +45,7 @@ object DotToolCatalog {
         )),
         DotTool("update", "Pakete aktualisieren", "Aktualisiere Pakete", listOf(refresh, upgrade), true),
         DotTool("curl_repair", "curl reparieren", "Repariere curl", listOf(refresh, upgrade,
-            step("curl und Bibliotheken reparieren", env("apt install -y --reinstall curl libcurl", "/usr/bin/apt-get install -y --reinstall curl")),
+            step("curl und Bibliotheken reparieren", env(unattended("apt install -y $KEEP_CONFIG --reinstall curl libcurl"), unattended("/usr/bin/apt-get install -y $KEEP_CONFIG --reinstall curl"))),
             step("curl prüfen", "curl --version")), true),
         install("dev", "Entwickler-Toolkit", "Installiere alle Werkzeuge", "git gh curl wget python nodejs clang make cmake pkg-config openssh zip unzip jq ripgrep proot-distro", "git gh curl wget python3 python3-pip nodejs npm clang make cmake pkg-config openssh-client zip unzip jq ripgrep", "git --version && curl --version && node --version && command -v gh && command -v make"),
         install("python", "Python-Entwicklung", "Installiere Python", "python python-pip", "python3 python3-pip python3-venv", "python3 --version && python3 -m pip --version"),

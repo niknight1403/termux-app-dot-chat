@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DotCommandPlannerTest {
+    @Test fun receiptAcceptsExactNonceWithTerminalPaddingAndRealExitCode() {
+        val receipt = DotShellReceipt("ad4cbbcc41dd")
+        assertNull(receipt.completion(receipt.wrap("true")))
+        assertNull(receipt.completion("D+E:wrong-session:0"))
+        assertNull(receipt.completion("D+E:ad4cbbcc41dd:256"))
+        assertNull(receipt.completion("output D+E:ad4cbbcc41dd:0"))
+        assertEquals("0", receipt.completion("media output\r\n  D+E:ad4cbbcc41dd:0  \r\n~ $")?.groupValues?.get(1))
+        assertEquals("1", receipt.completion("D+B:ad4cbbcc41dd\nD+E:ad4cbbcc41dd:1\n~ $")?.groupValues?.get(1))
+    }
+
+    @Test fun registeredMediaInstallPreservesConfigWithoutPrompting() {
+        val steps = DotToolCatalog.resolve("Installiere Medienwerkzeuge")!!
+        for (command in listOf(steps[1].command, steps[2].command)) {
+            assertTrue(command.contains("DEBIAN_FRONTEND=noninteractive apt"))
+            assertTrue(command.contains("DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get"))
+            assertEquals(2, command.split("Dpkg::Options::=--force-confold").size - 1)
+        }
+    }
+
     @Test fun toolSectionsCoverTheCatalogAndHaveAFallback() {
         val categories = DotToolCatalog.tools.groupBy { DotToolCategory.forTool(it.id) }
         assertFalse(categories.containsKey(DotToolCategory.OTHER))
