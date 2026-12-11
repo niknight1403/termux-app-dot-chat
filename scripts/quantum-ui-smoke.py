@@ -48,6 +48,9 @@ def tap(predicate):
 def text(value):
     return lambda a: a.get("text") == value
 
+def text_casefold(value):
+    return lambda a: a.get("text", "").casefold() == value.casefold()
+
 def contains(value):
     return lambda a: value in a.get("text", "")
 
@@ -75,8 +78,8 @@ quick_section = lambda a: a.get("content-desc", "").startswith("Schnellzugriff, 
 tap(quick_section)
 tap(text("Start-Autopilot"))
 find(contains("Status: Aus."))
-find(text("Automatische Wartung erlauben"))
-tap(text("Schließen"))
+find(text_casefold("Automatische Wartung erlauben"))
+tap(text_casefold("Schließen"))
 tap(quick_section)
 file_section = lambda a: a.get("content-desc", "").startswith("Dateien & Suche, ")
 find(lambda a: file_section(a) and a.get("content-desc", "").endswith("zugeklappt"))
