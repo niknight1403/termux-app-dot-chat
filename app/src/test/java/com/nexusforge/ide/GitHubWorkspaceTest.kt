@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GitHubWorkspaceTest {
+    @Test fun freeRouteHunterContractRestrictsAliasesAndAddsHeader() {
+        val gateway = "https://gateway.example/v1"
+        assertEquals("free", CodeReviewClient.validateHunter(gateway, " FREE ", "test-fixture"))
+        assertEquals("local", CodeReviewClient.validateHunter(gateway, "local", "test-fixture"))
+        assertEquals(mapOf("X-Route-Hunter-Free-Only" to "1"), CodeReviewClient.hunterHeaders("free"))
+        assertEquals(mapOf("X-Route-Hunter-Free-Only" to "1"), CodeReviewClient.hunterHeaders("local"))
+        assertTrue(CodeReviewClient.hunterHeaders("auto").isEmpty())
+        for ((url, model, key) in listOf(
+            Triple(gateway, "auto", "test-fixture"),
+            Triple(gateway, "premium-model", "test-fixture"),
+            Triple(gateway, "free", ""),
+            Triple("https://gateway.example/other", "free", "test-fixture")
+        )) assertTrue(runCatching { CodeReviewClient.validateHunter(url, model, key) }.isFailure)
+    }
+
     @Test fun acceptsOnlyValidGitHubNames() {
         assertEquals("owner/repo", GitHubWorkspace.normalize("https://github.com/owner/repo.git"))
         assertNull(GitHubWorkspace.normalize("owner/.."))
