@@ -133,7 +133,8 @@ autopilot_deadline = time.monotonic() + 30 * 60
 last_autopilot_log = 0.0
 while time.monotonic() < autopilot_deadline:
     message = dialog_message()
-    if "Werkzeugpakete geprüft." in message:
+    state = message.partition("\n")[0].removeprefix("Status: ").strip()
+    if "Werkzeugpakete geprüft." in state:
         print("Isolated Termux autopilot verified installed packages and tool versions", flush=True)
         tap(text_casefold("Ausschalten"))
         tap(text_casefold("Schließen"))
@@ -150,12 +151,12 @@ while time.monotonic() < autopilot_deadline:
         "Wartung nicht bestätigt",
         "Wartung konnte nicht abgeschlossen werden",
     )
-    failure = next((text for text in failures if text in message), None)
+    failure = next((text for text in failures if text in state), None)
     if failure:
-        raise AssertionError("Isolated Termux autopilot failed: " + message)
+        raise AssertionError("Isolated Termux autopilot failed: " + state)
     now = time.monotonic()
     if now - last_autopilot_log >= 60:
-        print("Waiting for real Termux package verification: " + message.replace("\n", " ")[:300], flush=True)
+        print("Waiting for real Termux package verification: " + state[:300], flush=True)
         last_autopilot_log = now
     try:
         tap(text_casefold("Status aktualisieren"))
