@@ -140,13 +140,81 @@ object GitHubWorkspace {
 
     private fun destination(name: String): String = "\$HOME/dot-projects/" + (normalize(name) ?: error("Ungültiger Repository-Name"))
 
+    fun localProjects(): List<String> {
+        val root = java.io.File(com.termux.shared.termux.TermuxConstants.TERMUX_HOME_DIR.canonicalFile, "dot-projects")
+        if (!root.isDirectory || root.canonicalFile != root.absoluteFile) return emptyList()
+        return root.listFiles().orEmpty().asSequence().take(200)
+            .filter { it.isDirectory && it.canonicalFile == it.absoluteFile }
+            .flatMap { owner -> owner.listFiles().orEmpty().asSequence().take(200).map { owner to it } }
+            .filter { (_, repo) -> repo.isDirectory && repo.canonicalFile == repo.absoluteFile && java.io.File(repo, ".git").exists() }
+            .mapNotNull { (owner, repo) -> normalize(owner.name + "/" + repo.name) }
+            .take(200).sorted().toList()
+    }
+
+    private fun workspaceGuard(name: String): String {
+        val dest = destination(name)
+        val parent = "\$HOME/dot-projects/" + name.substringBefore('/')
+        return "if [ -z \"\$HOME\" ] || [ -L \"\$HOME/dot-projects\" ] || [ -L \"$parent\" ] || [ -L \"$dest\" ]; then " +
+            "printf '%s\\n' 'Workspace-Pfad nicht zulässig; nichts geändert.' >&2; false; else true; fi"
+    }
+
+    fun openLocalCommand(name: String): String {
+        val dir = destination(name)
+        return "shell: " + workspaceGuard(name) + " && test -e \"$dir/.git\" && git -C \"$dir\" status --short --branch"
+    }
+
+    fun createWorkspaceCommand(input: String, publish: Boolean): String {
+        val name = if (publish) normalize(input) else normalize("dot-local/" + input.trim())
+        requireNotNull(name) { if (publish) "GitHub-Namen als owner/repository eingeben." else "Nur einen gültigen Projektnamen ohne Schrägstrich eingeben." }
+        val dest = destination(name)
+        val parent = "\$HOME/dot-projects/" + name.substringBefore('/')
+        val operation = if (publish) {
+            "command -v gh >/dev/null && gh auth status --hostname github.com && gh repo create '$name' --private && " +
+                "GIT_TERMINAL_PROMPT=0 gh repo clone '$name' \"$dest\" -- -c core.hooksPath=/dev/null"
+        } else "git init --initial-branch=main -- \"$dest\""
+        return "shell: " + workspaceGuard(name) + " && " +
+            "if [ -e \"$dest\" ]; then printf '%s\\n' 'Name lokal bereits belegt; nichts überschrieben.' >&2; false; " +
+            "else mkdir -p \"$parent\" && $operation; fi && git -C \"$dest\" rev-parse --git-dir && " +
+            "printf '%s\\n' 'Lokaler Workspace bereit: $name'"
+    }
+
+    fun npmOfflinePrepareCommand(name: String): String {
+        val dir = destination(name)
+        val audit = "const l=JSON.parse(require('fs').readFileSync('package-lock.json','utf8'));" +
+            "if(![2,3].includes(l.lockfileVersion)||!l.packages)process.exit(1);" +
+            "for(const [p,v] of Object.entries(l.packages)){if(!p)continue;" +
+            "if(v.link||!v.integrity||!v.resolved||!v.resolved.startsWith('https://registry.npmjs.org/'))process.exit(1);}"
+        return "shell: " + workspaceGuard(name) + " && cd \"$dir\" && test -e .git && " +
+            "if ! command -v npm >/dev/null; then printf '%s\\n' 'Node.js und npm fehlen.' >&2; false; " +
+            "elif [ ! -f package-lock.json ] || [ -L package-lock.json ] || [ ! -f package.json ] || [ -L package.json ]; then printf '%s\\n' 'Kein npm-Projekt mit normaler package-lock.json.' >&2; false; " +
+            "elif [ -e .npmrc ] || [ -L .npmrc ] || [ -e node_modules ] || [ -L node_modules ]; then " +
+            "printf '%s\\n' 'Bestehende node_modules oder eigene .npmrc: keine automatische Änderung.' >&2; false; " +
+            "elif ! NODE_OPTIONS= node -e " + shellQuote(audit) + "; then " +
+            "printf '%s\\n' 'Lockdatei enthält nicht unterstützte Paketquellen oder Workspaces.' >&2; false; " +
+            "else NODE_OPTIONS= npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org " +
+            "--userconfig=/dev/null --globalconfig=/dev/null --cache \"\$HOME/.cache/dot-workspace/npm\" && " +
+            "printf '%s\\n' 'npm-Abhängigkeiten installiert und zwischengespeichert; Builds und native Skripte wurden nicht ausgeführt.'; fi"
+    }
+
     fun cloneCommand(p: GitHubProject): String {
         val name = normalize(p.fullName) ?: error("Ungültiger Repository-Name")
         val dest = destination(name)
+        val parent = "\$HOME/dot-projects/" + name.substringBefore('/')
+        val url = "https://github.com/$name.git"
         val clone = if (p.privateRepo)
-            "command -v gh >/dev/null && gh auth status && gh repo clone '$name' \"$dest\""
-        else "git clone 'https://github.com/$name.git' \"$dest\""
-        return "shell: mkdir -p \"\$HOME/dot-projects/" + name.substringBefore('/') + "\" && " + clone
+            "(command -v gh >/dev/null && gh auth status --hostname github.com || " +
+                "{ printf '%s\\n' 'Privater Klon: zuerst gh auth login in der Shell ausführen.' >&2; false; }) && " +
+                "GIT_TERMINAL_PROMPT=0 gh repo clone '$name' \"$dest\" -- -c core.hooksPath=/dev/null"
+        else "GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null clone -- '$url' \"$dest\""
+        return "shell: " + workspaceGuard(name) + " && " +
+            "if [ -e \"$dest\" ]; then " +
+            "if [ -e \"$dest/.git\" ]; then " +
+            "origin=\$(git -C \"$dest\" config --local --get remote.origin.url) && " +
+            "case \"\$origin\" in '$url'|'https://github.com/$name'|'git@github.com:$name.git'|'git@github.com:$name') true ;; " +
+            "*) printf '%s\\n' 'Vorhandenes Verzeichnis gehört zu einem anderen Remote; nichts geändert.' >&2; false ;; esac; " +
+            "else printf '%s\\n' 'Workspace-Verzeichnis ist bereits belegt; nichts überschrieben.' >&2; false; fi; " +
+            "else mkdir -p \"$parent\" && $clone; fi && git -C \"$dest\" rev-parse --git-dir && " +
+            "printf '%s\\n' 'Lokaler Klon bereit: $name'"
     }
     fun statusCommand(name: String): String {
         val dest = destination(name)

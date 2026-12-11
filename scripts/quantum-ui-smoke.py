@@ -265,6 +265,47 @@ failed = find(lambda a: "[ERR]" in a.get("text", "") and "[STEP 2/3]" in a.get("
 assert "[STEP 3/3]" not in failed["text"]
 assert "Exit-Code 1" in failed["text"]
 
+github_tab_for_workspace = lambda a: a.get("text", "").endswith("GitHub")
+tap(github_tab_for_workspace)
+tap(text("owner/repository oder GitHub-URL"))
+adb("shell", "input", "text", "octocat/Hello-World")
+find(text("octocat/Hello-World"))
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+tap(text("Repository öffnen"))
+find(contains("Lokalen Workspace vorbereiten: octocat/Hello-World"), timeout=90)
+find(contains("1/1 bestätigt"), timeout=180)
+tap(github_tab_for_workspace)
+tap(text("Neues lokales Projekt"))
+tap(text("Projektname"))
+adb("shell", "input", "text", "dot-smoke-local")
+tap(text_casefold("Anlegen"))
+find(contains("Neues Projekt anlegen: dot-smoke-local"))
+find(contains("1/1 bestätigt"), timeout=90)
+
+tap(github_tab_for_workspace)
+tap(text("Offline-Projekte anzeigen"))
+tap(lambda a: a.get("text") == "octocat/Hello-World" and a.get("class", "").endswith("Button"))
+find(contains("Projekt-Gedächtnis"))
+tap(text("Projektnotiz"))
+adb("shell", "input", "text", "Offline-Nachweis")
+tap(text_casefold("Notiz speichern"))
+tap(text("dot-local/dot-smoke-local"))
+tap(text_casefold("Lokal öffnen"))
+find(contains("Offline-Workspace öffnen: dot-local/dot-smoke-local"))
+find(contains("1/1 bestätigt"), timeout=90)
+
+adb("shell", "am", "force-stop", "com.termux")
+adb("shell", "am", "start", "-W", "-n", "com.termux/.app.TermuxActivity")
+tap(github_tab_for_workspace)
+tap(text("Offline-Projekte anzeigen"))
+tap(lambda a: a.get("text") == "octocat/Hello-World" and a.get("class", "").endswith("Button"))
+find(text("Offline-Nachweis"))
+tap(text_casefold("Schließen"))
+print("GitHub checkout, local repository creation and offline project memory verified", flush=True)
+adb("shell", "am", "force-stop", "com.termux")
+adb("shell", "am", "start", "-W", "-n", "com.termux/.app.TermuxActivity")
+ensure_chat()
+
 # Public read-only live GitHub API operation from the same chat.
 # The Android keyboard may correct this specific spelling before Send.
 # Both inputs must still open the same real public repository below.
@@ -277,6 +318,7 @@ type_command("Zeige Git Verlauf")
 find(lambda a: "GitHub-Verlauf: niknight1403/Agentforge2" in a.get("text", "") and
      re.search(r"\n[0-9a-f]{10} \S", a.get("text", "")), timeout=90)
 print("GitHub commit history verified without a local checkout", flush=True)
+
 
 tap(rid("orbit_shell"))
 find(rid("terminal_view"))
