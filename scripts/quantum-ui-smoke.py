@@ -3,6 +3,7 @@
 import re
 import os
 import pathlib
+import struct
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -19,6 +20,30 @@ def capture_screenshot(name):
     target.mkdir(parents=True, exist_ok=True)
     image = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=15)
     (target / (name + ".png")).write_bytes(image)
+    root = snapshot()
+    (target / (name + ".xml")).write_text(ET.tostring(root, encoding="unicode"))
+    width, height = struct.unpack_from(">II", image, 16)
+    density_output = adb("shell", "wm", "density")
+    densities = re.findall(r"(?:Physical|Override) density: (\d+)", density_output)
+    if not densities:
+        raise AssertionError("Cannot determine emulator density for touch-target check: " + density_output)
+    pixels_per_dp = int(densities[-1]) / 160.0
+    failures = []
+    for node in root.iter("node"):
+        if node.get("package") != "com.termux" or node.get("clickable") != "true" or node.get("enabled") != "true":
+            continue
+        bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        if len(bounds) != 4:
+            failures.append("clickable without valid bounds: " + str(node.attrib))
+            continue
+        x1, y1, x2, y2 = bounds
+        label = node.get("content-desc") or node.get("text") or node.get("resource-id") or node.get("class")
+        if x1 < 0 or y1 < 0 or x2 > width or y2 > height:
+            failures.append(f"{label!r} outside {width}x{height}: {bounds}")
+        if (x2 - x1) / pixels_per_dp < 48 or (y2 - y1) / pixels_per_dp < 48:
+            failures.append(f"{label!r} target is {(x2-x1)/pixels_per_dp:.1f}x{(y2-y1)/pixels_per_dp:.1f}dp")
+    if failures:
+        raise AssertionError(f"Touch target/display bounds check failed for {name}: " + "; ".join(failures[:12]))
 
 def find(predicate, timeout=45):
     deadline = time.monotonic() + timeout
@@ -86,7 +111,11 @@ def ensure_chat():
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
 find(text("QUANTUM NEXUS"))
-capture_screenshot("before-home-narrow")
+capture_screenshot("before-dashboard-shell-narrow")
+tap(lambda a: a.get("content-desc") == "Quantum Nexus Startseite")
+find(text("DEIN WORKSPACE"))
+find(text("Shell / Termux öffnen"))
+capture_screenshot("after-dashboard-narrow")
 tap(rid("orbit_chat"))
 find(text("Auftrag eingeben …"))
 find(lambda a: a.get("content-desc") == "Agent-Einstellungen")

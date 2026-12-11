@@ -5,6 +5,7 @@ import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.*
 import androidx.drawerlayout.widget.DrawerLayout
 import com.termux.R
@@ -20,13 +21,20 @@ private val muted = Color.rgb(133, 169, 190)
 
 private class QuantumCore(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val motionObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) { invalidate() }
+    }
+    private fun motionEnabled(): Boolean = try {
+        if (android.os.Build.VERSION.SDK_INT >= 26) android.animation.ValueAnimator.areAnimatorsEnabled()
+        else android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    } catch (_: Exception) { true }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
         val r = min(width * .24f, height * .32f)
         if (r <= 0f) return
-        val t = (android.os.SystemClock.uptimeMillis() % 12000L) / 12000f * 2f * PI.toFloat()
+        val t = if (motionEnabled()) (android.os.SystemClock.uptimeMillis() % 12000L) / 12000f * 2f * PI.toFloat() else 0f
         paint.style = Paint.Style.FILL
         paint.shader = RadialGradient(x, y, r * 2.2f, intArrayOf(0x4435BFFF, 0x1900BBFF, Color.TRANSPARENT), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
         canvas.drawCircle(x, y, r * 2.2f, paint)
@@ -63,7 +71,18 @@ private class QuantumCore(context: Context) : View(context) {
         paint.textSize = r*.19f
         paint.color = cyan
         canvas.drawText("QUANTUM NEXUS", x, y+r*.4f, paint)
-        if (isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33L)
+        if (motionEnabled() && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33L)
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        context.contentResolver.registerContentObserver(
+            android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, motionObserver
+        )
+        invalidate()
+    }
+    override fun onDetachedFromWindow() {
+        context.contentResolver.unregisterContentObserver(motionObserver)
+        super.onDetachedFromWindow()
     }
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
@@ -83,6 +102,20 @@ object DotChatHost {
         val bridge = TermuxSessionBridge(activity)
         val loop = AutonomousAgentLoop(bridge)
         fun dp(n: Int) = (n * activity.resources.displayMetrics.density + .5f).toInt()
+        fun enforceTouchTargets(view: View) {
+            if (view.isClickable || view is Button || view is EditText || view is ImageButton) {
+                val target = dp(48)
+                view.minimumHeight = max(view.minimumHeight, target)
+                view.minimumWidth = max(view.minimumWidth, target)
+                view.layoutParams?.let { params ->
+                    var changed = false
+                    if (params.height >= 0 && params.height < target) { params.height = target; changed = true }
+                    if (params.width > 0 && params.width < target) { params.width = target; changed = true }
+                    if (changed) view.layoutParams = params
+                }
+            }
+            if (view is ViewGroup) for (index in 0 until view.childCount) enforceTouchTargets(view.getChildAt(index))
+        }
         fun surface(active: Boolean = false, accent: Int = cyan) = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (active) intArrayOf(0xff123e5a.toInt(), 0xff10152e.toInt()) else intArrayOf(panel, ink)
@@ -940,5 +973,6 @@ object DotChatHost {
         })
         // Keep the real terminal visible during first-run bootstrap.
         select(shell)
+        enforceTouchTargets(root)
     }
 }
