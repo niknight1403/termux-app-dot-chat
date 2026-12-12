@@ -3,6 +3,7 @@
 import re
 import os
 import pathlib
+import shlex
 import struct
 import subprocess
 import time
@@ -126,8 +127,16 @@ def ensure_chat():
 
 workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen"
 
-find(text("QUANTUM NEXUS"))
+find(text("Termux DOT Chat"))
 capture_screenshot("before-dashboard-shell-narrow")
+# Android reserves the extreme screen edge for system-back gestures, which can
+# consume a DrawerLayout edge swipe on the emulator. Use the app's real,
+# accessible session control to open the same drawer deterministically.
+tap(rid("orbit_sessions"))
+find(rid("settings_button"))
+capture_screenshot("after-drawer-narrow")
+adb("shell", "input", "keyevent", "4")
+find(text("Termux DOT Chat"))
 tap(lambda a: a.get("content-desc") == "Quantum Nexus Startseite")
 find(text("DEIN WORKSPACE"))
 find(text("Shell / Termux öffnen"))
@@ -174,6 +183,9 @@ ensure_chat()
 find(text("Auftrag eingeben …"))
 find(text("Senden"))
 capture_screenshot("after-chat-landscape-large-text")
+tap(rid("orbit_shell"))
+find(text("ESC"))
+capture_screenshot("after-shell-landscape-large-text")
 adb("shell", "settings", "put", "system", "user_rotation", "0")
 adb("shell", "settings", "put", "system", "accelerometer_rotation", "1")
 adb("shell", "settings", "put", "system", "font_scale", "1.0")
@@ -265,6 +277,35 @@ failed = find(lambda a: "[ERR]" in a.get("text", "") and "[STEP 2/3]" in a.get("
 assert "[STEP 3/3]" not in failed["text"]
 assert "Exit-Code 1" in failed["text"]
 
+# Workspace actions may be below the fold on a narrow or restored window.
+# Exercise real scrolling and only tap the full visible touch target.
+def tap_workspace_action(label):
+    output = adb("shell", "wm", "density")
+    density = int(re.findall(r"(?:Physical|Override) density: (\d+)", output)[-1])
+    target_height = 48 * density / 160
+    for attempt in range(7):
+        tree = snapshot()
+        pane = next(n for n in tree.iter("node") if rid("dot_chat_container")(n.attrib))
+        viewport = next(n for n in pane.iter("node")
+                        if n.get("class") == "android.widget.ScrollView" and n.get("scrollable") == "true")
+        left, top, right, bottom = map(int, re.findall(r"\d+", viewport.get("bounds", "")))
+        for node in viewport.iter("node"):
+            if node.get("text") != label or node.get("enabled") != "true" or node.get("clickable") != "true":
+                continue
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+            if top <= y1 < y2 <= bottom and y2 - y1 >= target_height:
+                adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                time.sleep(1)
+                return
+        if attempt == 6:
+            break
+        x = str((left + right) // 2)
+        margin = max(1, (bottom - top) // 6)
+        start, end = (top + margin, bottom - margin) if attempt == 0 else (bottom - margin, top + margin)
+        adb("shell", "input", "swipe", x, str(start), x, str(end), "400")
+        time.sleep(0.5)
+    raise AssertionError(f"Workspace action not reachable after scrolling: {label}")
+
 github_tab_for_workspace = lambda a: a.get("text", "").endswith("GitHub")
 tap(github_tab_for_workspace)
 tap(text("owner/repository oder GitHub-URL"))
@@ -274,8 +315,34 @@ adb("shell", "input", "keyevent", "KEYCODE_BACK")
 tap(text("Repository öffnen"))
 find(contains("Lokalen Workspace vorbereiten: octocat/Hello-World"), timeout=90)
 find(contains("1/1 bestätigt"), timeout=180)
+
+# The screenshot's exact question must be handled as project advice, never as shell.
+type_command("was wuerdest Du als naechstes machen")
+find(lambda a: "Projektstand: octocat/Hello-World" in a.get("text", "")
+     and "Nächste Schritte (nach Priorität)" in a.get("text", ""), timeout=120)
+type_command("Installiere alle Werkzeuge")
+find(contains("Fehlende registrierte Termux-Pakete"), timeout=45)
+tap(text_casefold("Abbrechen"))
+type_command("Was machst du gerade")
+find(lambda a: "Agent im Überblick" in a.get("text", "") and
+     "octocat/Hello-World" in a.get("text", ""), timeout=45)
+type_command("Welche Integrationen empfiehlst du")
+find(contains("Integrationsvorschläge: octocat/Hello-World"), timeout=120)
+type_command("Entwickle das Projekt autonom weiter")
+find(contains("Lokaler Entwicklungsschritt"), timeout=120)
+tap(text_casefold("Nur prüfen"))
+# After completion the chat scrolls to the evidence bubble; the start
+# message may be outside the viewport. Assert the live proof and report.
+find(lambda a: workflow(a) and "2/2 bestätigt" in a.get("text", ""), timeout=90)
+if find(workflow)["text"].startswith("▸"):
+    tap(workflow)
+find(lambda a: "Lokales Ergebnis · octocat/Hello-World" in a.get("text", "") and
+     "Diff-Prüfung bestanden" in a.get("text", "") and
+     "Keine Projekt- oder Buildtests ausgeführt" in a.get("text", ""), timeout=90)
+print("Project cockpit confirmed: natural advice, explanation, integrations and local Git checks", flush=True)
+
 tap(github_tab_for_workspace)
-tap(text("Neues lokales Projekt"))
+tap_workspace_action("Neues lokales Projekt")
 tap(text("Projektname"))
 adb("shell", "input", "text", "dot-smoke-local")
 tap(text_casefold("Anlegen"))
@@ -283,7 +350,7 @@ find(contains("Neues Projekt anlegen: dot-smoke-local"))
 find(contains("1/1 bestätigt"), timeout=90)
 
 tap(github_tab_for_workspace)
-tap(text("Offline-Projekte anzeigen"))
+tap_workspace_action("Offline-Projekte anzeigen")
 tap(lambda a: a.get("text") == "octocat/Hello-World" and a.get("class", "").endswith("Button"))
 find(contains("Projekt-Gedächtnis"))
 tap(text("Projektnotiz"))
@@ -297,7 +364,7 @@ find(contains("1/1 bestätigt"), timeout=90)
 adb("shell", "am", "force-stop", "com.termux")
 adb("shell", "am", "start", "-W", "-n", "com.termux/.app.TermuxActivity")
 tap(github_tab_for_workspace)
-tap(text("Offline-Projekte anzeigen"))
+tap_workspace_action("Offline-Projekte anzeigen")
 tap(lambda a: a.get("text") == "octocat/Hello-World" and a.get("class", "").endswith("Button"))
 find(text("Offline-Nachweis"))
 tap(text_casefold("Schließen"))
@@ -359,3 +426,110 @@ find(not_stored)
 restart_to_github()
 find(not_stored)
 print("Local GitHub token storage verified after process restart and removal", flush=True)
+
+# Isolate this check from the online workspace flow with a fresh app process.
+ensure_chat()
+# No Ollama daemon is started by this CI fixture. Verify that a real failed
+# loopback connection becomes an actionable chat error, never a success.
+type_command("Teste Ollama offline")
+if find(workflow)["text"].startswith("▸"):
+    tap(workflow)
+find(lambda a: "Kein lokaler Ollama-Dienst" in a.get("text", "") and
+     "Exit-Code 7" in a.get("text", ""), timeout=90)
+print("Ollama no-listener diagnosis verified in the Android chat", flush=True)
+
+ollama_live = os.environ.get("DOT_REAL_OLLAMA") == "1"
+ollama_model = "qwen2.5:0.5b"
+ollama_dir = "/data/data/com.termux/files/home/.dot-ollama-acceptance"
+
+def as_test_app(command, timeout=30):
+    # The runner has just installed its own debuggable APK; run-as drops to
+    # precisely this app UID on the isolated emulator, without root.
+    files = "/data/data/com.termux/files"
+    env = {
+        "HOME": files + "/home",
+        "PREFIX": files + "/usr",
+        "TMPDIR": files + "/usr/tmp",
+        "PATH": files + "/usr/bin:/system/bin",
+        "OLLAMA_HOST": "127.0.0.1:11434",
+        "OLLAMA_NO_CLOUD": "1",
+        "OLLAMA_CONTEXT_LENGTH": "2048",
+        "OLLAMA_MODELS": ollama_dir + "/models",
+    }
+    inner = "; ".join("export " + key + "=" + shlex.quote(value) for key, value in env.items())
+    remote = shlex.join(["run-as", "com.termux", files + "/usr/bin/bash", "--noprofile", "--norc",
+                         "-c", inner + "; " + command])
+    subprocess.run(["adb", "shell", remote], text=True, timeout=timeout, check=True)
+
+def start_test_ollama():
+    location = shlex.quote(ollama_dir)
+    as_test_app(f"mkdir -p {location}; nohup ollama serve > {location}/server.log 2>&1 < /dev/null & "
+                f"printf '%s\\n' $! > {location}/pid")
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        try:
+            as_test_app("curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:11434/api/tags >/dev/null",
+                        timeout=5)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            time.sleep(2)
+    as_test_app(f"tail -30 {location}/server.log")
+    raise AssertionError("Termux Ollama listener failed to start")
+
+if ollama_live:
+    print("Installing published Termux Ollama in the disposable debug emulator", flush=True)
+    as_test_app("apt-get -o Acquire::Retries=2 install -y ollama jq", timeout=250)
+    start_test_ollama()
+    as_test_app("ollama pull " + shlex.quote(ollama_model), timeout=600)
+    as_test_app("ollama list | grep -F " + shlex.quote(ollama_model), timeout=15)
+    location = shlex.quote(ollama_dir)
+    as_test_app(f'pid=$(cat {location}/pid); '
+                'case "$pid" in ""|*[!0-9]*) exit 1;; esac; kill -TERM "$pid"; '
+                'for i in 1 2 3 4 5 6 7 8 9 10; do '
+                'curl -q --noproxy "*" -s --max-time 1 http://127.0.0.1:11434/api/tags >/dev/null '
+                '|| { test "$?" -eq 7 && exit 0; }; sleep 1; done; exit 1', timeout=25)
+
+# Prove the existing note survives a process restart with radios disabled.
+# Keep this after every live request, and restore the emulator even on failure.
+def global_setting(name):
+    return adb("shell", "settings", "get", "global", name).strip()
+
+airplane_before = global_setting("airplane_mode_on")
+wifi_before = global_setting("wifi_on")
+assert airplane_before in {"0", "1"} and wifi_before in {"0", "1", "2"}, (
+    f"Cannot determine initial radio state: airplane={airplane_before}, wifi={wifi_before}"
+)
+try:
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "svc", "wifi", "disable")
+    radio_deadline = time.monotonic() + 30
+    while time.monotonic() < radio_deadline:
+        if global_setting("airplane_mode_on") == "1" and global_setting("wifi_on") in {"0", "3"}:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Emulator did not enter airplane mode with Wi-Fi off")
+    restart_to_github()
+    tap_workspace_action("Offline-Projekte anzeigen")
+    tap(lambda a: a.get("text") == "octocat/Hello-World" and a.get("class", "").endswith("Button"))
+    find(text("Offline-Nachweis"))
+    tap(text_casefold("Schließen"))
+    assert global_setting("airplane_mode_on") == "1" and global_setting("wifi_on") in {"0", "3"}
+    print("Project note reopened after process restart in airplane mode with Wi-Fi off", flush=True)
+    if ollama_live:
+        # The old daemon was stopped before the app restart. Open a new
+        # process offline with the previously downloaded model directory.
+        start_test_ollama()
+        ensure_chat()
+        type_command("Teste Ollama offline")
+        if find(workflow)["text"].startswith("▸"):
+            tap(workflow)
+        log = find(lambda a: "Lokale Modellantwort vollst" in a.get("text", "")
+                   and "Ende des Antwortstreams." in a.get("text", "")
+                   and re.search(r"Ollama:\s+[^\s]", a.get("text", "")), timeout=150)
+        assert "[ERR]" not in log["text"], log["text"]
+        assert global_setting("airplane_mode_on") == "1" and global_setting("wifi_on") in {"0", "3"}
+        print("Real Termux Ollama Qwen stream verified after restart in Android airplane mode", flush=True)
+finally:
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable" if airplane_before == "1" else "disable")
+    adb("shell", "svc", "wifi", "enable" if wifi_before in {"1", "2"} else "disable")

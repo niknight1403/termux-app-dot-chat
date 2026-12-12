@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DotCommandPlannerTest {
+    @Test fun ollamaDiagnosticsStayLocalAndDoNotInstallOrDownloadAnything() {
+        val preflight = DotToolCatalog.resolve("Prüfe Ollama")!!.single().command
+        val probe = DotToolCatalog.resolve("Teste Ollama offline")!!.single().command
+        assertEquals(DotToolCategory.SERVICES, DotToolCategory.forTool("ollama_test"))
+        assertTrue(preflight.contains("dpkg --audit"))
+        assertTrue(preflight.contains("dpkg --print-architecture"))
+        assertTrue(preflight.contains("aarch64|x86_64"))
+        assertTrue(preflight.contains("apt-cache show ollama"))
+        assertTrue(probe.contains("http://127.0.0.1:11434/api/tags"))
+        assertTrue(probe.contains("http://127.0.0.1:11434/api/generate"))
+        assertTrue(probe.contains("curl -q --noproxy"))
+        assertTrue(probe.contains("set -o pipefail"))
+        assertFalse(probe.contains("--location"))
+        assertFalse(probe.contains("Authorization"))
+        assertFalse(preflight.contains("&& pkg install"))
+        assertFalse(probe.contains("&& ollama pull"))
+    }
+
     @Test fun startupMaintenanceIsRateLimitedAndKeepsExistingPackages() {
         val hour = 3_600_000L
         val attempt = 50 * hour

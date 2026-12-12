@@ -12,7 +12,7 @@ enum class DotToolCategory(val title: String, private vararg val toolIds: String
     DEVELOPMENT("Entwicklung & Git", "dev", "git", "git_status", "git_history", "git_diff", "python",
         "python_check", "python_venv", "node", "node_check", "node_build", "node_install",
         "native", "java", "rust", "go", "shell_tools", "shell_check"),
-    SERVICES("Dienste & Medien", "media", "network", "network_check", "database", "docker_check", "llm_check"),
+    SERVICES("Dienste & Medien", "media", "network", "network_check", "database", "docker_check", "llm_check", "ollama_preflight", "ollama_test"),
     LINUX("Linux", "ubuntu"),
     OTHER("Weitere Werkzeuge");
 
@@ -81,6 +81,10 @@ object DotToolCatalog {
         DotTool("python_venv", "Python-Umgebung erstellen", "Erstelle Python Umgebung", listOf(step("Virtuelle Umgebung anlegen", "python3 -m venv .venv"), step("Interpreter prüfen", ".venv/bin/python --version")), true),
         DotTool("docker_check", "Docker-Verfügbarkeit", "Prüfe Docker", listOf(step("Docker und Compose prüfen", "command -v docker && docker --version && docker compose version"), step("Daemon erreichbar", "docker info --format '{{.ServerVersion}}'"))),
         DotTool("llm_check", "LiteLLM lokal prüfen", "Prüfe LiteLLM", listOf(step("Lokaler Proxy", "curl --fail --silent --show-error --max-time 10 http://127.0.0.1:4000/health/liveliness"))),
+        DotTool("ollama_preflight", "Ollama: Termux und Paket prüfen", "Prüfe Ollama",
+            listOf(step("Native Shell, dpkg und Speicher prüfen", DotOllamaTools.preflight))),
+        DotTool("ollama_test", "Ollama: lokales Modell testen", "Teste Ollama offline",
+            listOf(step("Lokales Modell und vollständige Streaming-Antwort prüfen", DotOllamaTools.modelTest))),
         DotTool("shell_check", "Shell-Skript prüfen", "Prüfe Shell Skript", listOf(step("Shellcheck prüfen", "shellcheck --version"))),
         DotTool("network_check", "Netzwerkverbindung prüfen", "Prüfe Internet", listOf(step("HTTPS-Verbindung zu GitHub", "curl --head --fail --silent --show-error --max-time 15 https://github.com/"))),
         DotTool("large_files", "Große Dateien im Arbeitsordner", "Finde große Dateien", listOf(step("Dateien über 100 MB", "find . -type f -size +100M -print"))),
