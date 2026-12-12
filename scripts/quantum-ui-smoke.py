@@ -129,7 +129,10 @@ workflow = lambda a: a.get("content-desc") == "Live-Workflow auf- oder zuklappen
 
 find(text("Termux DOT Chat"))
 capture_screenshot("before-dashboard-shell-narrow")
-adb("shell", "input", "swipe", "1", "300", "270", "300", "350")
+# Android reserves the extreme screen edge for system-back gestures, which can
+# consume a DrawerLayout edge swipe on the emulator. Use the app's real,
+# accessible session control to open the same drawer deterministically.
+tap(rid("orbit_sessions"))
 find(rid("settings_button"))
 capture_screenshot("after-drawer-narrow")
 adb("shell", "input", "keyevent", "4")
