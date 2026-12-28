@@ -24,7 +24,7 @@ jobs:
         distribution: 'temurin'
         java-version: '17'
     - name: Prepare Gradle dependency cache
-      uses: gradle/actions/setup-gradle@7ca78c16c887dc6c5f36fd6d0cb0f5c23d940e69 # v6
+      uses: gradle/actions/setup-gradle@c381562cae49c5de3d32504e16118add09c3caa8 # v6
       with:
         cache-read-only: ${{ github.event_name == 'pull_request' }}
     - name: Execute tests
